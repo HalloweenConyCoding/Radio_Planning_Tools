@@ -1,12 +1,63 @@
 # Tilt Calculator V7 project notes
 
-Consolidated: 2026-09-11. This is the single Markdown record for the ACTIVE calculator.
+Consolidated: 2026-09-11. Current status reviewed and expanded: 2026-09-14. This is the single Markdown record for the ACTIVE calculator.
 
 ## Current status
 
-Calculation corrections and the staged UI redesign are implemented. On 2026-09-11, running `node tools/tilt-calculator/ACTIVE/CALCULATION_LOGIC_TEST.cjs` from the repository root passed all 13 calculation suites. This checks calculation and instrumented drawing behavior, not browser appearance or real RF propagation.
+Calculation corrections, the staged UI redesign, the 3D horizontal-edge extension, and the first-canvas presentation redesign are implemented. On 2026-09-14, the calculator regression harness passed 20 suites and the map preview contract passed. This checks calculation and instrumented drawing behavior, not real RF propagation.
 
-Keep executable tests separate: [calculation regression tests](CALCULATION_LOGIC_TEST.cjs) and [map preview tests](MAP_PREVIEW_TEST.cjs). The map preview test file is present in the working tree but was not run as part of this documentation consolidation.
+### Latest active work — 2026-09-14
+
+- Added `Building Width (m)` as a required dimension only when a building distance is enabled. The footprint is centered on the main-beam axis, from `y = -width/2` to `y = +width/2`.
+- Kept the existing VBW upper/main/lower vertical results and map-preview contract. HBW now also creates Left and Right `-3 dB` edge rays at the main total tilt with azimuths `-HBW/2` and `+HBW/2`.
+- Horizontal edges select the nearest finite ground, building front, side, or roof intersection. If an edge is outside the building width, the building does not block it and a forward ground landing is reported when available. Upward/backward/no-surface rays retain `hitPoint = null` and receive only finite drawing endpoints.
+- Polished the camera after the reported label-overlap screenshot: an orthographic projection turns 30° clockwise around the ground plane, with 28° elevation. The antenna sits in the foreground, and the building exposes its front, right side, and roof. All axes share one scale; coordinates are normalized before projection for numerical stability.
+- All five paths remain: Upper, Left -3dB, Main, Right -3dB, Lower. Small U/L/M/R/D markers use leader lines and collision avoidance. A fixed right-hand legend holds angles and landing outcomes; the footer holds antenna height, building H/W/D, and distance. Geometry has no full-sentence labels or overlapping dimension callouts.
+- Fit the frame from the objects actually shown, including all five beam endpoints, the mast, building, and small ground reference. Nearly level or very distant rays use a view-only `VIEW LIMIT` continuation marker; calculation and result distances remain authoritative.
+- Opaque shaded building faces and a tinted ground grid provide depth cues. Upper/main/lower retain blue/red/green; left/right use purple/teal, including their result rows. Filled dots represent visible physical landings only. Arrows represent non-landing rays or hits beyond the view; dashed rays have no modeled landing. Display-only continuation lengths never modify calculation or map geometry.
+- Verification: 20 calculation suites and the map-preview contract passed. The screenshot case checks two physical landing dots; the extreme-distance case checks zero false landing dots. Visually inspected offline images of the actual draw() calls for the user's screenshot inputs, blank building distance, high-tilt roof hits, wide HBW, and near-horizontal beams. The offline Canvas-to-SVG adapter uses substitute fonts; it verifies geometry/layout but does not establish browser/mobile typography approval. Direct file-URL browser access remains blocked by browser policy.
+
+### 2D → 3D prototype record — 2026-09-14
+
+This is an important first-canvas change. The calculator still uses the existing flat-ground calculation model, but the result view now presents that model as a readable 3D-style scene. The renderer is intentionally a Canvas 2D projection rather than a WebGL/Three.js volume renderer; it is a lightweight prototype that makes the spatial relationship understandable while keeping the existing calculator and map behavior stable.
+
+#### Scene and coordinate contract
+
+- `x` is forward distance from the base station toward the building.
+- `y` is lateral distance across the building face. The building footprint is centered on the main-beam axis at `y = 0`, with edges at `-width / 2` and `+width / 2`.
+- `z` is height above the shared ground datum. The antenna origin is `(0, 0, antenna height)` and the mast extends to `(0, 0, 0)`.
+- The building is rendered as a rectangular 3D box with front face at `distance`, back face at `distance + depth`, roof at `height`, and lateral edges defined by the new building width.
+- The ground is a solid footprint with a restrained grid. Opaque front, side, and roof faces provide depth cues without drawing a misleading filled beam volume.
+
+#### Beam logic represented by the view
+
+- The preserved vertical-plane results are Upper, Main, and Lower. Their angles are derived from the main total tilt and VBW using the existing upper/main/lower rules.
+- HBW now supplies two additional horizontal `-3 dB` edge rays: Left at azimuth `-HBW / 2` and Right at azimuth `+HBW / 2`. Both use the main total tilt.
+- The maximum authoritative path count is therefore five, drawn in this order: Upper, Left -3dB, Main, Right -3dB, Lower.
+- Horizontal edges are tested against the nearest valid ground, building front, building side, or roof surface. A ray outside the building width clears the building rather than receiving a false front hit, then may land on the ground.
+- Total tilt beyond `90°` remains a valid backward/no-forward-hit direction. Exact `+90°` and `-90°` retain their vertical boundary behavior. These cases receive a finite display segment but no invented physical landing.
+
+#### Problems found while creating the 3D view and fixes
+
+| Problem found | Fix recorded in the implementation |
+|---|---|
+| The original first canvas was a flat side/elevation drawing, so building width and Left/Right HBW edges could not be understood. | Added a 3D scene coordinate model and projected building footprint, side face, roof, mast, ground, and horizontal edge paths. |
+| The observer felt positioned at the building side or too far behind the antenna. | Use a rear-oblique camera: the antenna is the foreground origin, forward points toward the building, and the ground plane is turned 30° clockwise with 28° elevation so a small amount of side/roof depth is visible. |
+| Upper and Lower disappeared when the renderer was changed to the new horizontal-edge view. | Build one authoritative descriptor list containing all five paths, then render every available vertical and horizontal beam through the same path/marker pipeline. |
+| A filled wedge made the beam look like an incorrect solid volume. | Draw individual center/edge rays with distinct colors and line styles; use landing dots only for visible physical hits and open arrow ends for no-hit or clipped display paths. |
+| Labels overlapped beams, building faces, or one another. | Draw all paths first, place compact U/L/M/R/D endpoint markers afterward, reject candidate labels that cover beam samples or occupied boxes, and move full result text into a fixed right-hand legend. |
+| Large building distances or long ground landings made the local antenna/building scene shrink. | Fit the frame from the displayed site geometry and use a display-only view limit for distant continuation. The physical hit point, calculation distance, and map result are never replaced by the clipped endpoint. |
+| Blank building distance produced an extremely small or unstable figure. | Use a bounded open-ground view limit and fit the mast, origin, ground reference, and finite beam display endpoints even when no building exists. |
+| No-hit, upward, backward, and overflow rays could produce non-finite canvas coordinates or misleading end dots. | Keep `hitPoint` separate from finite `plotPoint`; generate bounded finite plotting endpoints, preserve no-hit status, use dashed paths, and reject non-representable calculations before drawing. |
+| The same visual color was not enough to distinguish the new edge rays from the vertical set. | Keep Upper/Main/Lower blue/red/green semantics and assign Left/Right dedicated purple/teal colors in the drawing and result rows. |
+
+#### Rendering boundary and future scope
+
+- The first canvas is a 3D-style explanatory projection, not a claim of volumetric RF propagation or antenna radiation-field simulation.
+- Calculation and map distances remain authoritative; the first-canvas view is a presentation of those results.
+- A future true-3D renderer could add interactive orbit controls, perspective depth, and volumetric beam surfaces. That is outside the current prototype scope; the current goal is a stable, legible rear-oblique result view.
+
+Keep executable tests separate: [calculation regression tests](CALCULATION_LOGIC_TEST.cjs) and [map preview tests](MAP_PREVIEW_TEST.cjs). Both are maintained as executable regression records for the current implementation.
 
 ## Problems, decisions, and verification
 
@@ -17,14 +68,16 @@ Keep executable tests separate: [calculation regression tests](CALCULATION_LOGIC
 | F3: invalid inputs accepted | Validate finite inputs, positive dimensions, and beam widths strictly between 0 and 180 degrees. Blank building distance disables the building. | Validation, blank-building, and overflow suites pass. |
 | F4: backward landings | Backward rays are supported as short no-forward-hit drawing segments. Exact +90 degrees lands directly below the antenna; exact -90 degrees is upward with no landing. | Exact-vertical suite passes. |
 | F5: width without face hit | Report antenna-local projected width only when the main ray first reaches the front face. | Width-availability suite passes. |
+| F8: horizontal edge footprint was not modeled | Add centered building width and calculate left/right HBW edge intersections independently from the preserved vertical result set. | Horizontal ground, building-width, high-tilt, no-hit, and 3D-label suites pass. |
 | F6: stale valid result after invalid input | Clear old results and canvas when recalculation is invalid. | Validation/clearing suite passes. |
 | F7: non-finite no-hit drawing | Separate finite plotting endpoints from physical hit points. | No-hit, tiny-height, and overflow suites pass. |
 
-The model uses flat ground and a rectangular building with a shared height datum. Main tilt is mechanical plus electrical; upper/lower angles subtract/add half VBW. The retained width convention is `2 * D * tan(HBW / 2) / cos(main angle)`. It is an antenna-local cut, not a full 3D coverage footprint. Front corners receive deterministic front-face classification.
+The model uses flat ground and a rectangular 3D building with a shared height datum. Main tilt is mechanical plus electrical; upper/lower angles subtract/add half VBW. The retained width convention is `2 * D * tan(HBW / 2) / cos(main angle)` for the existing antenna-local projected face-width report. Horizontal edge rays use a unit 3D direction vector and nearest-surface selection; the drawing is a perspective projection, not a full RF field simulation. Front, side, roof, and ground ties receive deterministic surface priority.
 
 ## UI decisions and remaining review
 
 - Preserve the V7 warm-paper, graphite, and cobalt calculator presentation, the slow title shine, responsive fields, and intrinsic 800×500 canvas.
+- The first canvas now uses an orthographic rear-oblique 3D-style projection while preserving the intrinsic 800×500 canvas and existing calculator theme/colors. No Three.js or perpetual animation loop was added.
 - Presentation motion belongs in `tilt_calculator_motion.js`; calculations remain in `cell_coverage_calculator.html`.
 - The approved reference-image intro dismisses after valid results. Reduced-motion and hidden-tab behavior are part of the presentation contract.
 - Final desktop/mobile appearance, breathing visibility, intro fade, and perceived smoothness were not fully verified in the historical records. This consolidation does not establish new visual approval.
@@ -741,5 +794,3 @@ Date: 2026-09-08
 #### Limitation
 
 - Source inspection found no definite root cause for the earlier report that ambient motion appeared static. Browser review remains blocked by the established local-file/localhost URL security policy, so breathing visibility and perceived smoothness are not claimed visually verified and no frame-rate claim is made.
-
-

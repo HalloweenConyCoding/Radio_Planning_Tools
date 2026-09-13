@@ -1,0 +1,1311 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cell Coverage Calculator V7</title>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap"
+        rel="stylesheet">
+
+    <link rel="stylesheet" href="../../../library/text/shiny_text/shiny_text.css">
+
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+
+    <!-- External CSS -->
+    <link rel="stylesheet" href="cell_coverage_calculator_style.css">
+
+    <!-- Google tag (gtag.js) for data analytics -->
+    <script async src="https://www.googletagmanager.com/gtag/js?id=G-JF46XXJ5V7"></script>
+    <script>
+        window.dataLayer = window.dataLayer || [];
+        function gtag() { dataLayer.push(arguments); }
+        gtag('js', new Date());
+        gtag('config', 'G-JF46XXJ5V7');
+    </script>
+</head>
+
+<body>
+
+    <div class="paper-depth" aria-hidden="true">
+        <span class="wave-field wave-field-far"></span>
+        <span class="wave-field wave-field-mid"></span>
+        <span class="wave-field wave-field-near"></span>
+    </div>
+
+    <div class="app-container">
+
+
+        <!-- ===== HEADER ===== -->
+        <header class="app-header">
+            <div class="logo">
+                <div class="logo-icon">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round">
+                        <!-- Tower icon -->
+                        <line x1="12" y1="2" x2="12" y2="22" />
+                        <path d="M8 6 Q12 2 16 6" />
+                        <path d="M5 10 Q12 3 19 10" />
+                        <line x1="12" y1="14" x2="9" y2="22" />
+                        <line x1="12" y1="14" x2="15" y2="22" />
+                    </svg>
+                </div>
+                <div class="logo-text">
+                    <h1><span class="title-shiny" data-shiny-text data-shiny-speed="8" data-shiny-color="oklch(40% 0.05 255)" data-shiny-color-shine="oklch(92% 0.035 235)">Cell Coverage Calculator</span> <span class="version">V7</span></h1>
+                    <div class="subtitle">Antenna Tilt &amp; Coverage Planning Tool</div>
+                </div>
+            </div>
+
+            <div class="header-right">
+                <div class="ais-badge">AIS RF TEAM</div>
+                <div class="status-indicator">
+                    <span class="status-dot"></span>
+                    System Ready
+                </div>
+            </div>
+        </header>
+
+        <!-- ===== MAIN DASHBOARD ===== -->
+        <div id="main-container" class="dashboard-grid workspace-shell">
+
+            <!-- LEFT: Control Panel -->
+            <div id="left-panel" class="panel control-panel">
+                <!-- ===== SITE TYPE SWITCH ===== -->
+                <div class="controls-section">
+                    <div id="siteTypeSwitch" class="switch-container">
+                        <span class="switch-label-text">Site Type:</span>
+                        <div class="switch">
+                            <input type="radio" id="macro" name="siteType" value="Macro" checked>
+                            <label for="macro" class="switch-label">Macro Site</label>
+                            <input type="radio" id="small" name="siteType" value="Small">
+                            <label for="small" class="switch-label">Small Cell</label>
+                            <div class="glider"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <h3 class="panel-title">Parameters</h3>
+
+                <div class="parameters-grid">
+                    <div class="input-group">
+                        <label for="ha">Antenna Height (m)</label>
+                        <input id="ha" value="33" type="number" step="0.1">
+                    </div>
+                    <div class="input-group">
+                        <label for="mtilt">Mechanical Tilt (°)</label>
+                        <input id="mtilt" value="2" type="number" step="0.5">
+                    </div>
+                    <div class="input-group">
+                        <label for="etilt">Electrical Tilt (°)</label>
+                        <input id="etilt" value="3" type="number" step="0.5">
+                    </div>
+                    <div class="input-group">
+                        <label for="vbw">Vertical Beam Width (°)</label>
+                        <input id="vbw" value="6.5" type="number" step="0.1">
+                    </div>
+                    <div class="input-group">
+                        <label for="hbw">Horizontal Beam Width (°)</label>
+                        <input id="hbw" value="66" type="number" step="1">
+                    </div>
+                    <div class="input-group">
+                        <label for="bdistance">Building Distance (m)</label>
+                        <input id="bdistance" type="number" placeholder="Optional" step="1">
+                    </div>
+                    <div class="input-group">
+                        <label for="bheight">Building Height (m)</label>
+                        <input id="bheight" value="50" type="number" step="1">
+                    </div>
+                    <div class="input-group">
+                        <label for="bdepth">Building Depth (m)</label>
+                        <input id="bdepth" value="30" type="number" step="1">
+                    </div>
+                </div>
+
+                <div id="results" class="results-container"></div>
+                <p id="calculation-status" class="calculation-status" role="status" aria-live="polite"></p>
+            </div>
+
+            <div class="workspace-column visual-column">
+                <!-- RIGHT: Visualization Panel -->
+                <div id="right-panel" class="panel vis-panel">
+                    <h3 class="panel-title">Visualization</h3>
+                    <div class="canvas-wrapper">
+                        <div class="canvas-intro">
+                            <img src="../../../images/Tilt_Calculation.png" alt="Tilt calculation reference diagram" class="canvas-intro-image">
+                        </div>
+                        <canvas id="plot" width="800" height="500"></canvas>
+                        <canvas id="plot-transition" width="800" height="500" aria-hidden="true"></canvas>
+                    </div>
+                </div>
+
+                <!-- ===== MAP PREVIEW PANEL ===== -->
+                <section id="map-preview" class="panel map-preview-panel" aria-labelledby="map-preview-title">
+            <div class="map-preview-heading">
+                <div>
+                    <h3 id="map-preview-title" class="panel-title">Map Preview</h3>
+                    <p class="map-preview-intro">Project the calculated coverage beam from a real antenna site. Hold Ctrl/Cmd while scrolling to zoom the map.</p>
+                </div>
+                <span class="map-preview-mode">GROUND RANGE ONLY</span>
+            </div>
+
+            <div class="map-preview-controls" aria-label="Map preview controls">
+                <div class="map-input-group map-coordinate-group">
+                    <label for="map-coordinates">Coordinates (lat, lng)</label>
+                    <input id="map-coordinates" type="text" inputmode="decimal" value="13.98937472, 100.61781242" placeholder="e.g. 13.98937472, 100.61781242" autocomplete="off">
+                </div>
+                <div class="map-input-group">
+                    <label for="map-azimuth">Azimuth / Direction (°)</label>
+                    <input id="map-azimuth" type="number" inputmode="decimal" value="0" min="0" max="360" step="any" autocomplete="off">
+                </div>
+            </div>
+
+            <p id="map-status" class="map-status" role="status" aria-live="polite">Enter calculator inputs to enable the map preview.</p>
+            <div id="beam-map" class="beam-map" role="application" aria-label="Coverage beam map preview"></div>
+                </section>
+
+                <!-- ===== INFO / DOCS PANEL ===== -->
+                <div id="readme" class="panel info-panel reveal-section">
+            <h3 class="panel-title">System Documentation</h3>
+            <div class="info-content">
+                <div class="info-item warning">
+                    <h4>Remarks</h4>
+                    <p>Please choose the correct site type <strong>[Macro / Small Cell]</strong> as this affects picture
+                        rendering and default parameters.</p>
+                    <p class="contact">Encountering any glitch or strange calculation results, please contact
+                        <strong>[B.]</strong>
+                    </p>
+                </div>
+                <div class="info-item note">
+                    <h4>Usage Note</h4>
+                    <p><strong>Building Distance (m):</strong> Leave blank if there is no building to be served
+                        (standard macro site scenario).</p>
+                    <p>Input this field only when simulating an antenna serving a specific building — e.g. small cell
+                        for low / high rise coverage.</p>
+                </div>
+            </div>
+                </div>
+            </div>
+        </div>
+
+    </div><!-- /.app-container -->
+
+    <script src="../../../library/text/shiny_text/shiny_text.js"></script>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+    <script>
+        /* ============================================================
+           UTILITY
+        ============================================================ */
+        function toRadians(deg) {
+            return deg * Math.PI / 180;
+        }
+
+        function getSelectedSiteType() {
+            return document.querySelector('input[name="siteType"]:checked').value;
+        }
+
+        /* Comparisons should cover floating-point round-off only. A fixed
+           metre-scale epsilon would grow with a distant building and turn
+           a horizontal ray into a false front hit. */
+        const GEOMETRY_EPSILON = Number.EPSILON * 32;
+        const PLOT_CLIP_DISTANCE = 1e6;
+        const NON_FORWARD_CLIP_DISTANCE = 20;
+
+        function readInputNumber(id) {
+            const raw = String(document.getElementById(id).value ?? '').trim();
+            return raw === '' ? null : Number(raw);
+        }
+
+        /* ============================================================
+           MAP PREVIEW
+           The preview is deliberately separate from the protected canvas
+           calculation. Only finite ground hitPoint.x values become physical
+           map distances; all other beam portions terminate at the display
+           edge without inventing a distance.
+        ============================================================ */
+        const TILT_MAP_ORDER = ['lower', 'main', 'upper'];
+        const TILT_MAP_COLORS = { lower: '#c7ff2f', main: '#ffc247', upper: '#35e6ff' };
+        const TILT_MAP_CASING_COLOR = '#07131f';
+        const TILT_MAP_COVERAGE_COLORS = [
+            { color: '#ff4d5a', ratio: 1 },
+            { color: '#ffe45e', ratio: 0.67 },
+            { color: '#32e875', ratio: 0.34 }
+        ];
+        const TILT_MAP_EARTH_RADIUS_M = 6371008.8;
+        const TILT_MAP_MIN_DISPLAY_RANGE_M = 250;
+        const TILT_MAP_MAX_DISPLAY_RANGE_M = 500000;
+        const TILT_MAP_EDGE_MARGIN = 1.12;
+        const tiltMapState = {
+            map: null,
+            overlays: null,
+            tileLayer: null,
+            tileError: false,
+            hasValidCalculation: false,
+            isStale: false,
+            calculationResult: null,
+            calculatorSnapshot: null,
+            previousOverlays: null,
+            hasRenderedMap: false,
+            mapTransitionFrame: 0,
+            canvasTransitionFrame: 0
+        };
+
+        function getTiltMapColors() {
+            return { ...TILT_MAP_COLORS };
+        }
+
+        function parseMapCoordinatePair(value) {
+            const raw = String(value ?? '').trim();
+            if (!raw) return null;
+            const commaParts = raw.split(',');
+            if (commaParts.length > 2) return null;
+            const tokens = commaParts
+                .flatMap((part) => part.trim().split(/\s+/))
+                .filter(Boolean);
+            if (tokens.length !== 2) return null;
+            const latitude = Number(tokens[0]);
+            const longitude = Number(tokens[1]);
+            if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+            return { latitude, longitude };
+        }
+
+        function setMapStatus(message, state = 'neutral') {
+            const status = document.getElementById('map-status');
+            if (!status) return;
+            status.textContent = message;
+            if (status.dataset) status.dataset.state = state;
+        }
+
+        function groundHitDistance(beam) {
+            if (!beam || beam.status !== 'hit' || beam.surface !== 'ground' || !beam.hitPoint) return null;
+            const distance = beam.hitPoint.x;
+            return Number.isFinite(distance) && distance >= 0 ? distance : null;
+        }
+
+        function getMapDisplayRange(beams) {
+            const groundDistances = TILT_MAP_ORDER
+                .map((key) => groundHitDistance(beams && beams[key]))
+                .filter((distance) => distance !== null);
+            if (groundDistances.length === 0) return TILT_MAP_MIN_DISPLAY_RANGE_M;
+            const furthest = Math.max(...groundDistances);
+            return Math.min(
+                TILT_MAP_MAX_DISPLAY_RANGE_M,
+                Math.max(TILT_MAP_MIN_DISPLAY_RANGE_M, furthest * TILT_MAP_EDGE_MARGIN)
+            );
+        }
+
+        function buildMapBeamSegments(beams, maxDisplayRange) {
+            if (!Number.isFinite(maxDisplayRange) || maxDisplayRange <= 0) {
+                throw new Error('Map display range must be a finite positive distance.');
+            }
+
+            let cursor = 0;
+            return TILT_MAP_ORDER.map((key) => {
+                const beam = beams && beams[key];
+                const groundDistance = groundHitDistance(beam);
+                const hasGroundContact = groundDistance !== null;
+                const endDistance = hasGroundContact
+                    ? Math.max(cursor, Math.min(maxDisplayRange, groundDistance))
+                    : maxDisplayRange;
+                const segment = {
+                    key,
+                    color: (beam && beam.color) || key,
+                    startDistance: cursor,
+                    endDistance,
+                    groundDistance,
+                    hasGroundContact,
+                    label: hasGroundContact ? `Ground contact at ${groundDistance.toFixed(1)} m` : 'No ground contact'
+                };
+                cursor = endDistance;
+                return segment;
+            });
+        }
+
+        function normalizeMapLongitude(longitude) {
+            return ((longitude + 540) % 360) - 180;
+        }
+
+        function mapDestinationPoint(latitude, longitude, bearing, distance) {
+            const angularDistance = distance / TILT_MAP_EARTH_RADIUS_M;
+            const latitudeRadians = toRadians(latitude);
+            const bearingRadians = toRadians(bearing);
+            const sinLatitude = Math.sin(latitudeRadians);
+            const cosLatitude = Math.cos(latitudeRadians);
+            const sinAngularDistance = Math.sin(angularDistance);
+            const cosAngularDistance = Math.cos(angularDistance);
+            const destinationLatitude = Math.asin(Math.max(-1, Math.min(1,
+                sinLatitude * cosAngularDistance + cosLatitude * sinAngularDistance * Math.cos(bearingRadians)
+            )));
+            const destinationLongitude = toRadians(longitude) + Math.atan2(
+                Math.sin(bearingRadians) * sinAngularDistance * cosLatitude,
+                cosAngularDistance - sinLatitude * Math.sin(destinationLatitude)
+            );
+            const result = {
+                lat: destinationLatitude * 180 / Math.PI,
+                lng: normalizeMapLongitude(destinationLongitude * 180 / Math.PI)
+            };
+            if (!Number.isFinite(result.lat) || !Number.isFinite(result.lng)) {
+                return null;
+            }
+            return result;
+        }
+
+        function buildMapCoverageSector(origin, azimuth, horizontalBeamWidth, distance, sampleCount = 24) {
+            if (!origin || !Number.isFinite(origin.lat) || !Number.isFinite(origin.lng) ||
+                !Number.isFinite(azimuth) || !Number.isFinite(horizontalBeamWidth) ||
+                !Number.isFinite(distance) || distance <= 0 || horizontalBeamWidth <= 0 ||
+                horizontalBeamWidth >= 180 || !Number.isInteger(sampleCount) || sampleCount < 2) {
+                return null;
+            }
+
+            const points = [[origin.lat, origin.lng]];
+            const startBearing = azimuth - horizontalBeamWidth / 2;
+            for (let index = 0; index <= sampleCount; index += 1) {
+                const fraction = index / sampleCount;
+                const bearing = startBearing + horizontalBeamWidth * fraction;
+                const destination = mapDestinationPoint(origin.lat, origin.lng, bearing, distance);
+                if (!destination) return null;
+                points.push([
+                    destination.lat,
+                    unwrapMapLongitude(destination.lng, origin.lng)
+                ]);
+            }
+            return points;
+        }
+
+        function buildMapCoverageGradientLayers(origin, azimuth, horizontalBeamWidth, distance, sampleCount = 24) {
+            if (!Number.isFinite(distance) || distance <= 0) return null;
+            return TILT_MAP_COVERAGE_COLORS.map(({ color, ratio }) => {
+                const layerDistance = Math.max(1, Math.round(distance * ratio));
+                return {
+                    color,
+                    distance: layerDistance,
+                    points: buildMapCoverageSector(origin, azimuth, horizontalBeamWidth, layerDistance, sampleCount)
+                };
+            });
+        }
+
+        function unwrapMapLongitude(longitude, referenceLongitude) {
+            return longitude + 360 * Math.round((referenceLongitude - longitude) / 360);
+        }
+
+        function validateMapInputs() {
+            const coordinateField = document.getElementById('map-coordinates');
+            const coordinatePair = parseMapCoordinatePair(coordinateField && coordinateField.value);
+            const rawAzimuthField = document.getElementById('map-azimuth');
+            const rawAzimuthValue = String(rawAzimuthField && rawAzimuthField.value || '').trim();
+            const rawAzimuth = rawAzimuthValue === '' ? null : Number(rawAzimuthValue);
+            const latitude = coordinatePair && coordinatePair.latitude;
+            const longitude = coordinatePair && coordinatePair.longitude;
+            if (!coordinatePair) {
+                return { valid: false, error: 'Coordinates must be two decimal-degree numbers, for example 13.98937472, 100.61781242.' };
+            }
+            if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90) {
+                return { valid: false, error: 'Latitude must be a finite number from -90 to 90 degrees.' };
+            }
+            if (!Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
+                return { valid: false, error: 'Longitude must be a finite number from -180 to 180 degrees.' };
+            }
+            if (!Number.isFinite(rawAzimuth) || rawAzimuth < 0 || rawAzimuth > 360) {
+                return { valid: false, error: 'Azimuth / Direction must be a finite number from 0 to 360 degrees.' };
+            }
+            return {
+                valid: true,
+                latitude,
+                longitude,
+                azimuth: rawAzimuth === 360 ? 0 : rawAzimuth
+            };
+        }
+
+        function calculatorInputSnapshot() {
+            return [
+                'ha', 'mtilt', 'etilt', 'vbw', 'hbw', 'bdistance', 'bheight', 'bdepth'
+            ].map((id) => `${id}=${String(document.getElementById(id).value ?? '')}`).concat(
+                `siteType=${getSelectedSiteType()}`
+            ).join('|');
+        }
+
+        function clearMapPreviewLayers() {
+            cancelMapOverlayTransition();
+            if (tiltMapState.overlays) tiltMapState.overlays.clearLayers();
+        }
+
+        function cancelMapOverlayTransition() {
+            if (tiltMapState.mapTransitionFrame && typeof cancelAnimationFrame === 'function') {
+                cancelAnimationFrame(tiltMapState.mapTransitionFrame);
+                tiltMapState.mapTransitionFrame = 0;
+            }
+            if (tiltMapState.previousOverlays) {
+                tiltMapState.previousOverlays.clearLayers();
+                if (typeof tiltMapState.previousOverlays.remove === 'function') tiltMapState.previousOverlays.remove();
+                tiltMapState.previousOverlays = null;
+            }
+            setMapGroupOpacity(tiltMapState.overlays, 1);
+        }
+
+        function invalidateMapPreview() {
+            tiltMapState.hasValidCalculation = false;
+            tiltMapState.isStale = true;
+            tiltMapState.calculationResult = null;
+            tiltMapState.calculatorSnapshot = null;
+            clearMapPreviewLayers();
+        }
+
+        function setMapLayerOpacity(layer, opacity) {
+            if (typeof layer.setStyle === 'function') {
+                const options = layer.options || {};
+                const baseOpacity = layer._tiltBaseOpacity ?? (options.opacity ?? 1);
+                const baseFillOpacity = layer._tiltBaseFillOpacity ?? (options.fillOpacity ?? 0);
+                layer._tiltBaseOpacity = baseOpacity;
+                layer._tiltBaseFillOpacity = baseFillOpacity;
+                layer.setStyle({
+                    opacity: baseOpacity * opacity,
+                    fillOpacity: baseFillOpacity * opacity
+                });
+            }
+            if (typeof layer.setOpacity === 'function') layer.setOpacity(opacity);
+            if (typeof layer.getElement === 'function') {
+                const element = layer.getElement();
+                if (element && element.style) element.style.opacity = String(opacity);
+            }
+        }
+
+        function setMapGroupOpacity(group, opacity) {
+            if (group && typeof group.eachLayer === 'function') {
+                group.eachLayer((layer) => setMapLayerOpacity(layer, opacity));
+            }
+        }
+
+        function reducedVisualMotion() {
+            return Boolean(document.hidden) || (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
+        }
+
+        function transitionMapOverlays(previous, next) {
+            if (!previous || previous === next || reducedVisualMotion() || typeof requestAnimationFrame !== 'function') {
+                setMapGroupOpacity(next, 1);
+                if (previous && previous !== next) {
+                    previous.clearLayers();
+                    if (typeof previous.remove === 'function') previous.remove();
+                }
+                tiltMapState.previousOverlays = null;
+                return;
+            }
+
+            setMapGroupOpacity(previous, 1);
+            setMapGroupOpacity(next, 0);
+            const startedAt = performance.now();
+            const duration = 220;
+            const animate = (now) => {
+                const progress = Math.min(1, (now - startedAt) / duration);
+                setMapGroupOpacity(previous, 1 - progress);
+                setMapGroupOpacity(next, progress);
+                if (progress < 1) {
+                    tiltMapState.mapTransitionFrame = requestAnimationFrame(animate);
+                    return;
+                }
+                tiltMapState.mapTransitionFrame = 0;
+                previous.clearLayers();
+                if (typeof previous.remove === 'function') previous.remove();
+                tiltMapState.previousOverlays = null;
+            };
+            tiltMapState.mapTransitionFrame = requestAnimationFrame(animate);
+        }
+
+        function createTiltSiteIcon(azimuth = 0) {
+            const safeAzimuth = Number.isFinite(azimuth) ? azimuth : 0;
+            return L.divIcon({
+                className: 'tilt-map-site-icon',
+                html: `<span class="tilt-map-site-marker" style="--tilt-map-azimuth: ${safeAzimuth}deg" role="img" aria-label="Antenna site"><span class="tilt-map-site-signal"></span><span class="tilt-map-site-body"></span></span>`,
+                iconSize: [44, 44],
+                iconAnchor: [22, 22],
+                tooltipAnchor: [0, -22]
+            });
+        }
+
+        function createMapLabelIcon(text) {
+            return L.divIcon({
+                className: 'tilt-map-label-icon',
+                html: `<span>${text}</span>`,
+                iconSize: null
+            });
+        }
+
+        function segmentLatLngs(origin, azimuth, segment) {
+            const start = mapDestinationPoint(origin.lat, origin.lng, azimuth, segment.startDistance);
+            const end = mapDestinationPoint(origin.lat, origin.lng, azimuth, segment.endDistance);
+            if (!start || !end) return null;
+            end.lng = unwrapMapLongitude(end.lng, start.lng);
+            return [[start.lat, start.lng], [end.lat, end.lng]];
+        }
+
+        function handleMapWheel(event) {
+            if (!event || !(event.ctrlKey || event.metaKey) || !tiltMapState.map) return;
+            event.preventDefault();
+            event.stopPropagation();
+
+            const currentZoom = tiltMapState.map.getZoom();
+            const delta = event.deltaY < 0 ? 1 : -1;
+            const nextZoom = Math.max(
+                tiltMapState.map.getMinZoom(),
+                Math.min(tiltMapState.map.getMaxZoom(), currentZoom + delta)
+            );
+            if (nextZoom !== currentZoom) {
+                tiltMapState.map.setZoom(nextZoom, { animate: true });
+            }
+        }
+
+        function initBeamMap() {
+            const mapElement = document.getElementById('beam-map');
+            if (!mapElement || typeof L === 'undefined') {
+                setMapStatus('Map imagery is unavailable. The controls remain usable, but Leaflet could not be loaded.', 'warning');
+                return;
+            }
+            try {
+                tiltMapState.map = L.map(mapElement, {
+                    zoomControl: true,
+                    worldCopyJump: true,
+                    scrollWheelZoom: false,
+                    minZoom: 1,
+                    maxZoom: 19
+                });
+                mapElement.addEventListener('wheel', handleMapWheel, { capture: true, passive: false });
+                tiltMapState.tileLayer = L.tileLayer(
+                    'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+                    {
+                        maxZoom: 19,
+                        attribution: 'Tiles © Esri — Source: Esri, Maxar, Earthstar Geographics'
+                    }
+                ).addTo(tiltMapState.map);
+                tiltMapState.tileLayer.on('tileerror', () => {
+                    tiltMapState.tileError = true;
+                    setMapStatus('Satellite imagery is unavailable. Beam overlays and map controls remain available on the fallback base.', 'warning');
+                });
+                tiltMapState.overlays = L.layerGroup().addTo(tiltMapState.map);
+                tiltMapState.map.setView([13.98937472, 100.61781242], 15);
+            } catch (error) {
+                tiltMapState.map = null;
+                setMapStatus('Map preview could not initialize. Check Leaflet availability; calculator controls remain usable.', 'warning');
+            }
+        }
+
+        function plotBeamPreview(result = tiltMapState.calculationResult, options = {}) {
+            if (!tiltMapState.hasValidCalculation || tiltMapState.isStale || !result) {
+                setMapStatus('Enter valid calculator inputs to render the map preview.', 'warning');
+                return false;
+            }
+            if (calculatorInputSnapshot() !== tiltMapState.calculatorSnapshot) {
+                setMapStatus('The map preview is waiting for the latest coverage calculation.', 'stale');
+                return false;
+            }
+            const mapInputs = validateMapInputs();
+            if (!mapInputs.valid) {
+                setMapStatus(mapInputs.error, 'error');
+                return false;
+            }
+            if (!tiltMapState.map || !tiltMapState.overlays) {
+                setMapStatus('Map preview is unavailable because Leaflet did not load. Coordinates and coverage calculation remain available.', 'warning');
+                return false;
+            }
+
+            const origin = L.latLng(mapInputs.latitude, mapInputs.longitude);
+            const maxDisplayRange = getMapDisplayRange(result.beams);
+            const segments = buildMapBeamSegments(result.beams, maxDisplayRange);
+            const gradientLayers = buildMapCoverageGradientLayers(origin, mapInputs.azimuth, result.inputs.hbw, maxDisplayRange);
+            if (!gradientLayers || gradientLayers.some((layer) => !layer.points)) {
+                setMapStatus('Coverage sector could not be represented safely for this beam width and direction.', 'error');
+                return false;
+            }
+            cancelMapOverlayTransition();
+            const previousOverlays = tiltMapState.overlays;
+            const nextOverlays = L.layerGroup().addTo(tiltMapState.map);
+
+            gradientLayers.forEach((layer, index) => {
+                L.polygon(layer.points, {
+                    color: index === 0 ? '#ffd0c8' : layer.color,
+                    weight: index === 0 ? 2 : 1,
+                    opacity: index === 0 ? 0.88 : 0.48,
+                    fillColor: layer.color,
+                    fillOpacity: index === 0 ? 0.12 : 0.2,
+                    lineJoin: 'round',
+                    interactive: false
+                }).bindTooltip(`Coverage sector · ${result.inputs.hbw.toFixed(1)}° HBW · ${mapInputs.azimuth.toFixed(1)}° azimuth`, { sticky: true }).addTo(nextOverlays);
+            });
+
+            const siteLabel = `Antenna site at ${mapInputs.latitude.toFixed(6)}, ${mapInputs.longitude.toFixed(6)}`;
+            const siteMarker = L.marker(origin, {
+                icon: createTiltSiteIcon(mapInputs.azimuth),
+                title: siteLabel,
+                alt: siteLabel,
+                keyboard: true,
+                riseOnHover: true
+            }).bindTooltip(siteLabel, { direction: 'top', offset: [0, -18] });
+            siteMarker.addTo(nextOverlays);
+
+            const extentPoints = [origin];
+            const noGroundContact = [];
+            for (const segment of segments) {
+                const latlngs = segmentLatLngs(origin, mapInputs.azimuth, segment);
+                if (!latlngs) {
+                    setMapStatus('Beam destination could not be represented safely for this location and direction.', 'error');
+                    nextOverlays.clearLayers();
+                    if (typeof nextOverlays.remove === 'function') nextOverlays.remove();
+                    return false;
+                }
+                extentPoints.push(L.latLng(latlngs[1][0], latlngs[1][1]));
+                const beamName = segment.key.charAt(0).toUpperCase() + segment.key.slice(1);
+                if (!segment.hasGroundContact) noGroundContact.push(beamName);
+                if (segment.endDistance > segment.startDistance) {
+                    L.polyline(latlngs, {
+                        color: TILT_MAP_CASING_COLOR,
+                        weight: 11,
+                        opacity: 0.9,
+                        lineCap: 'round',
+                        lineJoin: 'round',
+                        interactive: false
+                    }).addTo(nextOverlays);
+                    L.polyline(latlngs, {
+                        color: getTiltMapColors()[segment.key],
+                        weight: 5,
+                        opacity: 0.95,
+                        lineCap: 'round',
+                        lineJoin: 'round'
+                    }).bindTooltip(`${beamName} beam · ${segment.label}`, { sticky: true }).addTo(nextOverlays);
+                }
+                if (!segment.hasGroundContact) {
+                    L.marker(latlngs[1], {
+                        icon: createMapLabelIcon(`${beamName}: No ground contact`),
+                        interactive: false,
+                        keyboard: false
+                    }).addTo(nextOverlays);
+                }
+            }
+
+            const bounds = L.latLngBounds(extentPoints);
+            const shouldFitView = Boolean(options.fitView) || !tiltMapState.hasRenderedMap;
+            if (shouldFitView) tiltMapState.map.fitBounds(bounds.pad(0.2), { maxZoom: 17, animate: !reducedVisualMotion(), duration: 0.22 });
+            tiltMapState.previousOverlays = previousOverlays;
+            tiltMapState.overlays = nextOverlays;
+            tiltMapState.hasRenderedMap = true;
+            transitionMapOverlays(previousOverlays, nextOverlays);
+            tiltMapState.isStale = false;
+            if (noGroundContact.length > 0) {
+                setMapStatus(`Beam plotted. ${noGroundContact.join(', ')} section${noGroundContact.length > 1 ? 's' : ''} have no ground contact and end at the map edge.`, 'warning');
+            } else if (tiltMapState.tileError) {
+                setMapStatus('Beam plotted. Satellite imagery is unavailable; the overlay remains usable on the fallback base.', 'warning');
+            } else {
+                setMapStatus('Beam plotted from the latest valid coverage calculation. Lower, main, and upper sections are shown in sequence.', 'success');
+            }
+            return true;
+        }
+
+        function handleMapInputChange() {
+            if (!tiltMapState.hasValidCalculation || tiltMapState.isStale) return;
+            const mapInputs = validateMapInputs();
+            if (!mapInputs.valid) {
+                clearMapPreviewLayers();
+                setMapStatus(mapInputs.error, 'error');
+                return;
+            }
+            plotBeamPreview(undefined, { fitView: true });
+        }
+
+        function setupMapPreview() {
+            initBeamMap();
+            ['map-coordinates', 'map-azimuth'].forEach((id) => {
+                const input = document.getElementById(id);
+                if (input && typeof input.addEventListener === 'function') {
+                    input.addEventListener('input', handleMapInputChange);
+                    input.addEventListener('change', handleMapInputChange);
+                }
+            });
+        }
+
+        function localTolerance(...values) {
+            let scale = 1;
+            values.forEach((value) => {
+                if (Number.isFinite(value)) scale = Math.max(scale, Math.abs(value));
+            });
+            return GEOMETRY_EPSILON * scale;
+        }
+
+        function validateInputs(raw) {
+            if (!Number.isFinite(raw.ha) || raw.ha <= 0) {
+                return { valid: false, error: "Antenna height must be a finite positive number." };
+            }
+            if (!Number.isFinite(raw.mtilt) || !Number.isFinite(raw.etilt)) {
+                return { valid: false, error: "Mechanical and electrical tilt must be finite numbers." };
+            }
+            if (!Number.isFinite(raw.vbw) || raw.vbw <= 0 || raw.vbw >= 180) {
+                return { valid: false, error: "Vertical beam width must be strictly between 0 and 180 degrees." };
+            }
+            if (!Number.isFinite(raw.hbw) || raw.hbw <= 0 || raw.hbw >= 180) {
+                return { valid: false, error: "Horizontal beam width must be strictly between 0 and 180 degrees." };
+            }
+
+            const totalTilt = raw.mtilt + raw.etilt;
+            const angles = {
+                upper: totalTilt - raw.vbw / 2,
+                main: totalTilt,
+                lower: totalTilt + raw.vbw / 2
+            };
+            for (const angle of Object.values(angles)) {
+                if (!Number.isFinite(angle)) {
+                    return { valid: false, error: "All derived beam angles must be finite numbers." };
+                }
+            }
+
+            let building = null;
+            if (raw.bdistance !== null) {
+                if (!Number.isFinite(raw.bdistance) || raw.bdistance <= 0) {
+                    return { valid: false, error: "Building distance must be a finite positive number when provided." };
+                }
+                if (!Number.isFinite(raw.bheight) || raw.bheight <= 0) {
+                    return { valid: false, error: "Building height must be a finite positive number when a building is enabled." };
+                }
+                if (!Number.isFinite(raw.bdepth) || raw.bdepth <= 0) {
+                    return { valid: false, error: "Building depth must be a finite positive number when a building is enabled." };
+                }
+                const buildingEnd = raw.bdistance + raw.bdepth;
+                if (!Number.isFinite(buildingEnd)) {
+                    return { valid: false, error: "Building geometry is too large to represent safely." };
+                }
+                building = {
+                    distance: raw.bdistance,
+                    height: raw.bheight,
+                    depth: raw.bdepth,
+                    end: buildingEnd
+                };
+            }
+
+            return { valid: true, inputs: raw, angles, building };
+        }
+
+        function calculateRayIntersection(ha, angle, building) {
+            const radians = toRadians(angle);
+            const sin = Math.sin(radians);
+            const cos = Math.cos(radians);
+            if (!Number.isFinite(radians) || !Number.isFinite(sin) || !Number.isFinite(cos)) {
+                return { valid: false, error: "A required beam direction is not representable." };
+            }
+
+            if (angle < -90 || angle > 90) {
+                return {
+                    valid: true,
+                    status: 'no_forward_hit',
+                    surface: null,
+                    hitPoint: null,
+                    rayParameter: null,
+                    reason: "The beam points backward and has no forward surface intersection.",
+                    sin,
+                    cos
+                };
+            }
+
+            const candidates = [];
+            if (sin > 0) {
+                const t = ha / sin;
+                if (!Number.isFinite(t) || t < 0) {
+                    return { valid: false, error: "A ground intersection is not representable for the supplied values." };
+                }
+                const x = t * cos;
+                if (!Number.isFinite(x)) {
+                    return { valid: false, error: "A ground intersection is not representable for the supplied values." };
+                }
+                candidates.push({ t, x, y: 0, surface: 'ground' });
+            }
+
+            if (building) {
+                /* A vertical ray has no finite intersection with the building's
+                   front plane. It may still hit ground at x = 0 when downward. */
+                const hasForwardHorizontalComponent = angle > -90 && angle < 90;
+                if (hasForwardHorizontalComponent) {
+                    const frontT = building.distance / cos;
+                    if (!Number.isFinite(frontT) || frontT < 0) {
+                        return { valid: false, error: "A building-front intersection is not representable for the supplied values." };
+                    }
+                    const frontY = ha - frontT * sin;
+                    if (!Number.isFinite(frontY)) {
+                        return { valid: false, error: "A building-front intersection is not representable for the supplied values." };
+                    }
+                    const frontTolerance = localTolerance(ha, building.height, frontY);
+                    if (frontY >= -frontTolerance && frontY <= building.height + frontTolerance) {
+                        candidates.push({
+                            t: frontT,
+                            x: building.distance,
+                            y: Math.min(Math.max(frontY, 0), building.height),
+                            surface: 'front'
+                        });
+                    }
+                }
+
+                if (sin !== 0) {
+                    const roofT = (ha - building.height) / sin;
+                    if (!Number.isFinite(roofT)) {
+                        return { valid: false, error: "A roof intersection is not representable for the supplied values." };
+                    }
+                    if (roofT >= 0) {
+                        const roofX = roofT * cos;
+                        if (!Number.isFinite(roofX)) {
+                            return { valid: false, error: "A roof intersection is not representable for the supplied values." };
+                        }
+                        const roofTolerance = localTolerance(building.distance, building.end, roofX);
+                        if (roofX >= building.distance - roofTolerance && roofX <= building.end + roofTolerance) {
+                            candidates.push({
+                                t: roofT,
+                                x: Math.min(Math.max(roofX, building.distance), building.end),
+                                y: building.height,
+                                surface: 'roof'
+                            });
+                        }
+                    }
+                }
+            }
+
+            if (candidates.length === 0) {
+                const reason = sin < 0
+                    ? "The beam continues upward without a forward surface intersection."
+                    : "The horizontal beam has no modeled surface intersection.";
+                return {
+                    valid: true,
+                    status: 'no_forward_hit',
+                    surface: null,
+                    hitPoint: null,
+                    rayParameter: null,
+                    reason,
+                    sin,
+                    cos
+                };
+            }
+
+            const nearestT = Math.min(...candidates.map((candidate) => candidate.t));
+            /* Tie only candidates whose ray parameters agree to round-off.
+               Do not use a distant ground x-coordinate to inflate this test. */
+            const tied = candidates
+                .filter((candidate) => Math.abs(candidate.t - nearestT) <= localTolerance(candidate.t, nearestT))
+                .sort((left, right) => ({ front: 0, roof: 1, ground: 2 }[left.surface] - ({ front: 0, roof: 1, ground: 2 }[right.surface])));
+            const chosen = tied[0];
+            return {
+                valid: true,
+                status: 'hit',
+                surface: chosen.surface,
+                hitPoint: { x: chosen.x, y: chosen.y },
+                rayParameter: chosen.t,
+                reason: '',
+                sin,
+                cos
+            };
+        }
+
+        function finitePlotPoint(beam, ha, plotExtent, plotHeight) {
+            if (beam.hitPoint) return { x: beam.hitPoint.x, y: beam.hitPoint.y };
+            if (beam.angle < -90 || beam.angle > 90) {
+                const x = NON_FORWARD_CLIP_DISTANCE * beam.cos;
+                const y = ha - NON_FORWARD_CLIP_DISTANCE * beam.sin;
+                if (Number.isFinite(x) && Number.isFinite(y)) return { x, y };
+            }
+            let t = plotExtent / beam.cos;
+            if (!Number.isFinite(t) || t <= 0) t = PLOT_CLIP_DISTANCE;
+            t = Math.min(t, PLOT_CLIP_DISTANCE);
+            /* Clip upward no-hit rays to the same finite world-height bound
+               used by draw(), so scaling cannot turn the endpoint infinite. */
+            if (beam.sin < 0 && Number.isFinite(plotHeight)) {
+                const heightT = (ha - plotHeight) / beam.sin;
+                if (Number.isFinite(heightT) && heightT > 0) t = Math.min(t, heightT);
+            }
+            let x = t * beam.cos;
+            let y = ha - t * beam.sin;
+            if (Number.isFinite(x) && Number.isFinite(y)) return { x, y };
+
+            if (beam.sin < 0) {
+                const available = (Number.MAX_VALUE - ha) / (-beam.sin);
+                if (Number.isFinite(available) && available > 0) t = Math.min(t, available / 2);
+            } else if (beam.sin > 0) {
+                const available = (ha + Number.MAX_VALUE) / beam.sin;
+                if (Number.isFinite(available) && available > 0) t = Math.min(t, available / 2);
+            }
+            x = t * beam.cos;
+            y = ha - t * beam.sin;
+            if (Number.isFinite(x) && Number.isFinite(y)) return { x, y };
+            return { x: Math.min(plotExtent, PLOT_CLIP_DISTANCE), y: ha };
+        }
+
+        function calculateCoverage(inputs) {
+            const validation = validateInputs(inputs);
+            if (!validation.valid) return validation;
+
+            const beams = {
+                upper: { angle: validation.angles.upper, color: 'blue' },
+                main: { angle: validation.angles.main, color: 'red' },
+                lower: { angle: validation.angles.lower, color: 'green' }
+            };
+            for (const beam of Object.values(beams)) {
+                const intersection = calculateRayIntersection(inputs.ha, beam.angle, validation.building);
+                if (!intersection.valid) return intersection;
+                Object.assign(beam, intersection);
+            }
+
+            let plotExtent = Math.max(1, inputs.ha);
+            if (validation.building) plotExtent = Math.max(plotExtent, validation.building.end);
+            for (const beam of Object.values(beams)) {
+                if (beam.hitPoint) plotExtent = Math.max(plotExtent, beam.hitPoint.x);
+            }
+            if (!Number.isFinite(plotExtent) || plotExtent <= 0) {
+                return { valid: false, error: "The result is too large to plot safely." };
+            }
+            const maxHeight = validation.building
+                ? Math.max(inputs.ha, validation.building.height)
+                : inputs.ha;
+            const worldMaxX = plotExtent * 1.1;
+            const worldMaxY = maxHeight * 1.1;
+            if (!Number.isFinite(maxHeight) || maxHeight <= 0 ||
+                !Number.isFinite(worldMaxX) || worldMaxX <= 0 ||
+                !Number.isFinite(worldMaxY) || worldMaxY <= 0) {
+                return { valid: false, error: "The result is too large to plot safely." };
+            }
+            /* Match both draw() scaling branches before publishing any text. */
+            const macroScaleX = 700 / worldMaxX;
+            const macroScaleY = 400 / worldMaxY;
+            const smallScale = Math.min(macroScaleX, macroScaleY);
+            const smallBaseY = 50 + (400 - worldMaxY * smallScale) / 2 + worldMaxY * smallScale;
+            if (![macroScaleX, macroScaleY, smallScale, smallBaseY,
+                inputs.ha * macroScaleY, inputs.ha * smallScale].every(Number.isFinite)) {
+                return { valid: false, error: "The result is too large to plot safely." };
+            }
+            for (const beam of Object.values(beams)) beam.plotPoint = finitePlotPoint(beam, inputs.ha, plotExtent, worldMaxY);
+
+            let width = null;
+            if (validation.building) {
+                const main = beams.main;
+                if (main.surface === 'front') {
+                    const projectedWidth = 2 * validation.building.distance *
+                        Math.tan(toRadians(inputs.hbw / 2)) / main.cos;
+                    if (!Number.isFinite(projectedWidth) || projectedWidth < 0) {
+                        return { valid: false, error: "The projected face width is not representable for the supplied values." };
+                    }
+                    width = { available: true, value: projectedWidth, reason: '' };
+                } else {
+                    const reason = main.surface === 'roof'
+                        ? "the main beam reaches the roof before the front face"
+                        : main.surface === 'ground'
+                            ? "the main beam reaches ground before the building"
+                            : "the main beam has no front-face intersection";
+                    width = { available: false, value: null, reason };
+                }
+            }
+
+            return { valid: true, inputs, building: validation.building, beams, plotExtent, width };
+        }
+
+        function clearPlot() {
+            if (tiltMapState.canvasTransitionFrame && typeof cancelAnimationFrame === 'function') {
+                cancelAnimationFrame(tiltMapState.canvasTransitionFrame);
+                tiltMapState.canvasTransitionFrame = 0;
+            }
+            const canvas = document.getElementById("plot");
+            if (canvas && canvas.getContext) {
+                const ctx = canvas.getContext("2d");
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+            }
+            const transitionCanvas = document.getElementById("plot-transition");
+            if (transitionCanvas && transitionCanvas.getContext) {
+                transitionCanvas.getContext("2d").clearRect(0, 0, transitionCanvas.width, transitionCanvas.height);
+                if (transitionCanvas.classList) transitionCanvas.classList.remove("is-active");
+            }
+        }
+
+        function prepareCanvasTransition() {
+            const canvas = document.getElementById("plot");
+            const transitionCanvas = document.getElementById("plot-transition");
+            if (!canvas || !transitionCanvas || !canvas.getContext || !transitionCanvas.getContext) return;
+            const transitionContext = transitionCanvas.getContext("2d");
+            if (typeof transitionContext.drawImage !== "function") return;
+            transitionContext.clearRect(0, 0, transitionCanvas.width, transitionCanvas.height);
+            transitionContext.drawImage(canvas, 0, 0, transitionCanvas.width, transitionCanvas.height);
+            transitionCanvas.classList.remove("is-active");
+            if (typeof transitionCanvas.offsetWidth === "number") void transitionCanvas.offsetWidth;
+            transitionCanvas.classList.add("is-active");
+            if (reducedVisualMotion()) {
+                transitionCanvas.classList.remove("is-active");
+            } else if (typeof requestAnimationFrame === "function") {
+                tiltMapState.canvasTransitionFrame = requestAnimationFrame(() => {
+                    tiltMapState.canvasTransitionFrame = 0;
+                    transitionCanvas.classList.remove("is-active");
+                });
+            } else {
+                transitionCanvas.classList.remove("is-active");
+            }
+        }
+
+        function setCalculationStatus(message) {
+            const status = document.getElementById("calculation-status");
+            if (!status) return;
+            status.textContent = message;
+            if (status.dataset) status.dataset.state = message ? "error" : "neutral";
+        }
+
+        /* ============================================================
+           CALCULATE
+        ============================================================ */
+        function calculate() {
+            const resultsDiv = document.getElementById("results");
+            resultsDiv.innerHTML = '';
+            setCalculationStatus('');
+            const inputs = {
+                ha: readInputNumber('ha'),
+                mtilt: readInputNumber('mtilt'),
+                etilt: readInputNumber('etilt'),
+                vbw: readInputNumber('vbw'),
+                hbw: readInputNumber('hbw'),
+                bdistance: readInputNumber('bdistance'),
+                bheight: readInputNumber('bheight'),
+                bdepth: readInputNumber('bdepth')
+            };
+            const result = calculateCoverage(inputs);
+            if (!result.valid) {
+                clearPlot();
+                invalidateMapPreview();
+                setCalculationStatus(result.error);
+                setMapStatus('Enter valid calculator inputs to render the map preview.', 'warning');
+                return;
+            }
+
+            for (const [key, beam] of Object.entries(result.beams)) {
+                const angle = beam.angle;
+                const capKey = key.charAt(0).toUpperCase() + key.slice(1);
+                let message;
+                if (beam.status === 'hit' && beam.surface === 'ground') {
+                    message = `${capKey} beam lands on ground at ${beam.hitPoint.x.toFixed(2)} [m.]`;
+                } else if (beam.status === 'hit' && beam.surface === 'front') {
+                    message = `${capKey} beam hits building front at ${beam.hitPoint.y.toFixed(2)} [m.] height`;
+                } else if (beam.status === 'hit' && beam.surface === 'roof') {
+                    message = `${capKey} beam hits building roof at ${beam.hitPoint.x.toFixed(2)} [m.] distance and ${beam.hitPoint.y.toFixed(2)} [m.] height`;
+                } else {
+                    const direction = beam.angle < -90 || beam.angle > 90
+                        ? 'points backward'
+                        : beam.angle < 0
+                            ? 'goes upward'
+                            : 'is horizontal';
+                    message = `${capKey} beam ${direction} – Not Landing`;
+                }
+                beam.message = message;
+
+                resultsDiv.innerHTML += `<div style="color:${beam.color}">
+                    ${capKey} Beam (Angle: ${angle.toFixed(1)}°)<br>
+                    &nbsp;&nbsp;&nbsp;&nbsp;- ${message}
+                </div>`;
+            }
+
+            if (result.width) {
+                resultsDiv.innerHTML += `<div style="color:white; font-weight: bold;">
+                    Projected face width at main-beam height: ${result.width.available
+                        ? `${result.width.value.toFixed(2)} [m.]`
+                        : `unavailable (${result.width.reason})`}
+                </div>`;
+            }
+
+            prepareCanvasTransition();
+            draw(inputs.ha, result.beams, result.building, result.plotExtent);
+            tiltMapState.hasValidCalculation = true;
+            tiltMapState.isStale = false;
+            tiltMapState.calculationResult = result;
+            tiltMapState.calculatorSnapshot = calculatorInputSnapshot();
+            plotBeamPreview(result);
+        }
+
+        /* ============================================================
+           DRAW
+        ============================================================ */
+        function draw(HA, beams, building, maxX) {
+            const canvas = document.getElementById("plot");
+            const ctx = canvas.getContext("2d");
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            const margin = 50;
+            const canvasW = canvas.width;
+            const canvasH = canvas.height;
+            const siteType = getSelectedSiteType();
+            let scaleX, scaleY, baseY;
+
+            let maxHeight = HA;
+            if (building) maxHeight = Math.max(HA, building.height);
+
+            if (siteType === "Macro") {
+                scaleX = (canvasW - margin * 2) / (maxX * 1.1);
+                scaleY = (canvasH - margin * 2) / (maxHeight * 1.1);
+                baseY = canvasH - margin;
+            } else {
+                const worldMaxX = maxX * 1.1;
+                const worldMaxY = maxHeight * 1.1;
+                const scaleX_space = (canvasW - margin * 2) / worldMaxX;
+                const scaleY_space = (canvasH - margin * 2) / worldMaxY;
+                const scale = Math.min(scaleX_space, scaleY_space);
+                scaleX = scale;
+                scaleY = scale;
+                const contentHeightPx = worldMaxY * scale;
+                baseY = margin + (canvasH - 2 * margin - contentHeightPx) / 2 + contentHeightPx;
+            }
+
+            const baseX = margin;
+            const antennaTopY = baseY - HA * scaleY;
+
+            /* Ground */
+            ctx.setLineDash([4, 4]);
+            ctx.beginPath();
+            ctx.moveTo(0, baseY);
+            ctx.lineTo(canvasW, baseY);
+            ctx.strokeStyle = "#aaa";
+            ctx.lineWidth = 1;
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            /* Antenna tower */
+            const towerW = 14;
+            const grad = ctx.createLinearGradient(baseX - towerW / 2, 0, baseX + towerW / 2, 0);
+            grad.addColorStop(0, "#555");
+            grad.addColorStop(0.5, "#888");
+            grad.addColorStop(1, "#555");
+            ctx.fillStyle = grad;
+            ctx.fillRect(baseX - towerW / 2, antennaTopY, towerW, baseY - antennaTopY);
+
+            /* Antenna head */
+            ctx.fillStyle = "#333";
+            ctx.fillRect(baseX - 8, antennaTopY - 8, 16, 8);
+
+            /* Height label */
+            ctx.fillStyle = "#333";
+            ctx.font = "bold 12px 'IBM Plex Mono', monospace";
+            ctx.textAlign = "right";
+            ctx.fillText(`${HA}m`, baseX - 10, antennaTopY + 4);
+
+            /* Building */
+            if (building) {
+                const bx = baseX + building.distance * scaleX;
+                const bw = building.depth * scaleX;
+                const bh = building.height * scaleY;
+
+                /* Building fill */
+                const buildGrad = ctx.createLinearGradient(bx, baseY - bh, bx + bw, baseY);
+                buildGrad.addColorStop(0, "rgba(100,200,80,0.55)");
+                buildGrad.addColorStop(1, "rgba(60,150,40,0.35)");
+                ctx.fillStyle = buildGrad;
+                ctx.fillRect(bx, baseY - bh, bw, bh);
+
+                /* Building border */
+                ctx.strokeStyle = "rgba(80,180,60,0.7)";
+                ctx.lineWidth = 1.5;
+                ctx.strokeRect(bx, baseY - bh, bw, bh);
+
+                /* Building labels */
+                ctx.fillStyle = "#222";
+                ctx.font = "11px 'IBM Plex Mono', monospace";
+                ctx.textAlign = "center";
+                ctx.fillText(`H=${building.height.toFixed(0)}m`, bx + bw / 2, baseY - bh / 2 - 8);
+                ctx.fillText(`D=${building.depth.toFixed(0)}m`, bx + bw / 2, baseY - bh / 2 + 8);
+            }
+
+            /* Beams */
+            const beamColorMap = {
+                blue: { stroke: '#2196F3', label: '#1565C0' },
+                red: { stroke: '#F44336', label: '#B71C1C' },
+                green: { stroke: '#4CAF50', label: '#1B5E20' }
+            };
+
+            let labelOffset = 0;
+            for (const [key, beam] of Object.entries(beams)) {
+                const x = baseX + beam.plotPoint.x * scaleX;
+                const y = baseY - beam.plotPoint.y * scaleY;
+                const c = beamColorMap[beam.color] || { stroke: beam.color, label: beam.color };
+
+                ctx.beginPath();
+                ctx.moveTo(baseX, antennaTopY);
+                ctx.lineTo(x, y);
+                ctx.strokeStyle = c.stroke;
+                ctx.lineWidth = 2.5;
+                ctx.stroke();
+
+                /* Physical hits get an end dot; clipped no-hit rays remain direction-only. */
+                if (beam.hitPoint) {
+                    ctx.beginPath();
+                    ctx.arc(x, y, 4, 0, Math.PI * 2);
+                    ctx.fillStyle = c.stroke;
+                    ctx.fill();
+                }
+
+                /* Beam label */
+                ctx.fillStyle = c.label;
+                ctx.font = "bold 11px 'IBM Plex Mono', monospace";
+                ctx.textAlign = "left";
+                ctx.fillText(
+                    `${key.charAt(0).toUpperCase() + key.slice(1)}: ${beam.angle.toFixed(1)}°`,
+                    baseX + 42,
+                    antennaTopY - 12 + labelOffset * 15
+                );
+                labelOffset++;
+            }
+        }
+
+        /* ============================================================
+           SITE TYPE SWITCH HANDLER
+        ============================================================ */
+        let calculationFrame = 0;
+
+        function scheduleCalculation() {
+            if (calculationFrame) return;
+            const runCalculation = () => {
+                calculationFrame = 0;
+                calculate();
+            };
+            if (typeof requestAnimationFrame === 'function') {
+                calculationFrame = requestAnimationFrame(runCalculation);
+            } else {
+                runCalculation();
+            }
+        }
+
+        function setupCalculatorInputs() {
+            [
+                'ha', 'mtilt', 'etilt', 'vbw', 'hbw',
+                'bdistance', 'bheight', 'bdepth'
+            ].forEach((id) => {
+                const input = document.getElementById(id);
+                if (!input || typeof input.addEventListener !== 'function') return;
+                input.addEventListener('input', scheduleCalculation);
+                input.addEventListener('change', scheduleCalculation);
+            });
+        }
+
+        document.querySelectorAll('input[name="siteType"]').forEach((radio) => {
+            radio.addEventListener('change', (e) => {
+                const type = e.target.value;
+
+                if (type === "Macro") {
+                    document.getElementById("ha").value = 33;
+                    document.getElementById("mtilt").value = 2;
+                    document.getElementById("etilt").value = 3;
+                    document.getElementById("vbw").value = 6.5;
+                    document.getElementById("hbw").value = 66;
+                    document.getElementById("bheight").value = 50;
+                } else if (type === "Small") {
+                    document.getElementById("ha").value = 30;
+                    document.getElementById("mtilt").value = 0;
+                    document.getElementById("etilt").value = 0;
+                    document.getElementById("vbw").value = 30;
+                    document.getElementById("hbw").value = 30;
+                    document.getElementById("bheight").value = 50;
+                }
+
+                scheduleCalculation();
+            });
+        });
+
+        setupCalculatorInputs();
+        setupMapPreview();
+    </script>
+    <script src="tilt_calculator_motion.js"></script>
+
+</body>
+
+</html>

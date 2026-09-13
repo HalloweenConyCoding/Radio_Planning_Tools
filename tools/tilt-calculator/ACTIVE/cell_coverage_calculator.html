@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Cell Coverage Calculator V7</title>
+    <title>Cell Coverage Calculator V8</title>
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -55,7 +55,7 @@
                     </svg>
                 </div>
                 <div class="logo-text">
-                    <h1><span class="title-shiny" data-shiny-text data-shiny-speed="8" data-shiny-color="oklch(40% 0.05 255)" data-shiny-color-shine="oklch(92% 0.035 235)">Cell Coverage Calculator</span> <span class="version">V7</span></h1>
+                    <h1><span class="title-shiny" data-shiny-text data-shiny-speed="8" data-shiny-color="oklch(40% 0.05 255)" data-shiny-color-shine="oklch(92% 0.035 235)">Cell Coverage Calculator</span> <span class="version">V8</span></h1>
                     <div class="subtitle">Antenna Tilt &amp; Coverage Planning Tool</div>
                 </div>
             </div>
@@ -122,6 +122,10 @@
                     <div class="input-group">
                         <label for="bdepth">Building Depth (m)</label>
                         <input id="bdepth" value="30" type="number" step="1">
+                    </div>
+                    <div class="input-group">
+                        <label for="bwidth">Building Width (m)</label>
+                        <input id="bwidth" value="30" type="number" step="1">
                     </div>
                 </div>
 
@@ -422,7 +426,7 @@
 
         function calculatorInputSnapshot() {
             return [
-                'ha', 'mtilt', 'etilt', 'vbw', 'hbw', 'bdistance', 'bheight', 'bdepth'
+                'ha', 'mtilt', 'etilt', 'vbw', 'hbw', 'bdistance', 'bheight', 'bwidth', 'bdepth'
             ].map((id) => `${id}=${String(document.getElementById(id).value ?? '')}`).concat(
                 `siteType=${getSelectedSiteType()}`
             ).join('|');
@@ -768,13 +772,19 @@
                 if (!Number.isFinite(raw.bdepth) || raw.bdepth <= 0) {
                     return { valid: false, error: "Building depth must be a finite positive number when a building is enabled." };
                 }
+                if (!Number.isFinite(raw.bwidth) || raw.bwidth <= 0) {
+                    return { valid: false, error: "Building width must be a finite positive number when a building is enabled." };
+                }
                 const buildingEnd = raw.bdistance + raw.bdepth;
-                if (!Number.isFinite(buildingEnd)) {
+                const halfWidth = raw.bwidth / 2;
+                if (!Number.isFinite(buildingEnd) || !Number.isFinite(halfWidth)) {
                     return { valid: false, error: "Building geometry is too large to represent safely." };
                 }
                 building = {
                     distance: raw.bdistance,
                     height: raw.bheight,
+                    width: raw.bwidth,
+                    halfWidth,
                     depth: raw.bdepth,
                     end: buildingEnd
                 };
@@ -932,6 +942,180 @@
             return { x: Math.min(plotExtent, PLOT_CLIP_DISTANCE), y: ha };
         }
 
+        function horizontalRayDirection(angle, azimuth) {
+            const angleRadians = toRadians(angle);
+            const azimuthRadians = toRadians(azimuth);
+            return {
+                x: Math.cos(angleRadians) * Math.cos(azimuthRadians),
+                y: Math.cos(angleRadians) * Math.sin(azimuthRadians),
+                z: -Math.sin(angleRadians)
+            };
+        }
+
+        function finitePoint3D(point) {
+            return Boolean(point) && Number.isFinite(point.x) &&
+                Number.isFinite(point.y) && Number.isFinite(point.z);
+        }
+
+        function pointAt(t, direction, ha) {
+            return {
+                x: direction.x * t,
+                y: direction.y * t,
+                z: ha + direction.z * t
+            };
+        }
+
+        function finiteHorizontalPlotPoint(ha, direction, plotBounds) {
+            const bounds = plotBounds || {};
+            const maxX = Number.isFinite(bounds.maxX) && bounds.maxX > 0 ? bounds.maxX : 1;
+            const maxAbsY = Number.isFinite(bounds.maxAbsY) && bounds.maxAbsY > 0 ? bounds.maxAbsY : 1;
+            const maxZ = Number.isFinite(bounds.maxZ) && bounds.maxZ > 0 ? bounds.maxZ : Math.max(1, ha);
+            const clipDistance = Number.isFinite(bounds.clipDistance) && bounds.clipDistance > 0
+                ? bounds.clipDistance
+                : NON_FORWARD_CLIP_DISTANCE;
+            const candidates = [clipDistance];
+
+            if (direction.x > 0) candidates.push(maxX / direction.x);
+            if (direction.y !== 0) candidates.push(maxAbsY / Math.abs(direction.y));
+            if (direction.z > 0 && maxZ > ha) candidates.push((maxZ - ha) / direction.z);
+
+            const finiteDistances = candidates
+                .filter((value) => Number.isFinite(value) && value > 0)
+                .sort((left, right) => left - right);
+            for (const distance of finiteDistances) {
+                const point = pointAt(Math.max(distance, 1e-9), direction, ha);
+                if (finitePoint3D(point)) return point;
+            }
+
+            /* A finite unit step is the final safety net for extreme but valid
+               inputs. It keeps the no-hit renderer contract finite without
+               fabricating a physical landing point. */
+            const fallback = pointAt(1, direction, ha);
+            if (finitePoint3D(fallback)) return fallback;
+            return { x: 0, y: 0, z: Number.isFinite(ha) ? ha : 0 };
+        }
+
+        function calculateHorizontalRayIntersection(ha, angle, azimuth, building, plotBounds) {
+            const direction = horizontalRayDirection(angle, azimuth);
+            if (!Number.isFinite(angle) || !Number.isFinite(azimuth) || !finitePoint3D(direction)) {
+                return { valid: false, error: "A required horizontal beam direction is not representable." };
+            }
+
+            const noHit = (reason) => ({
+                valid: true,
+                status: 'no_forward_hit',
+                surface: null,
+                hitPoint: null,
+                plotPoint: finiteHorizontalPlotPoint(ha, direction, plotBounds),
+                rayParameter: null,
+                reason,
+                direction
+            });
+
+            if (angle < -90 || angle > 90) {
+                return noHit("The horizontal edge points backward and has no forward surface intersection.");
+            }
+
+            const candidates = [];
+            const addCandidate = (t, point, surface) => {
+                if (!Number.isFinite(t) || t < 0 || !finitePoint3D(point)) return false;
+                candidates.push({ t, point, surface });
+                return true;
+            };
+            const inside = (value, minimum, maximum) => {
+                if (!Number.isFinite(value) || !Number.isFinite(minimum) || !Number.isFinite(maximum)) return false;
+                const tolerance = localTolerance(value, minimum, maximum);
+                return value >= minimum - tolerance && value <= maximum + tolerance;
+            };
+
+            if (direction.z < 0) {
+                const groundT = -ha / direction.z;
+                const ground = pointAt(groundT, direction, ha);
+                if (!addCandidate(groundT, ground, 'ground')) {
+                    return { valid: false, error: "A horizontal ground intersection is not representable for the supplied values." };
+                }
+            }
+
+            /* At exactly +/-90 degrees the ray has no horizontal travel, so
+               only the vertical ground behavior is meaningful. */
+            const hasHorizontalTravel = angle > -90 && angle < 90;
+            if (building && hasHorizontalTravel && direction.x > 0) {
+                const frontT = building.distance / direction.x;
+                const front = pointAt(frontT, direction, ha);
+                if (!Number.isFinite(frontT) || frontT < 0 || !finitePoint3D(front)) {
+                    return { valid: false, error: "A horizontal building-front intersection is not representable for the supplied values." };
+                }
+                if (inside(front.y, -building.halfWidth, building.halfWidth) &&
+                    inside(front.z, 0, building.height)) {
+                    addCandidate(frontT, front, 'front');
+                }
+            }
+
+            if (building && hasHorizontalTravel && direction.y !== 0) {
+                const sideY = direction.y < 0 ? -building.halfWidth : building.halfWidth;
+                const sideT = sideY / direction.y;
+                const side = pointAt(sideT, direction, ha);
+                if (!Number.isFinite(sideT) || sideT < 0 || !finitePoint3D(side)) {
+                    return { valid: false, error: "A horizontal building-side intersection is not representable for the supplied values." };
+                }
+                if (inside(side.x, building.distance, building.end) &&
+                    inside(side.z, 0, building.height)) {
+                    addCandidate(sideT, side, direction.y < 0 ? 'side-left' : 'side-right');
+                }
+            }
+
+            if (building && direction.z !== 0) {
+                const roofT = (building.height - ha) / direction.z;
+                const roof = pointAt(roofT, direction, ha);
+                if (!Number.isFinite(roofT)) {
+                    return { valid: false, error: "A horizontal building-roof intersection is not representable for the supplied values." };
+                }
+                if (roofT >= 0 && !finitePoint3D(roof)) {
+                    return { valid: false, error: "A horizontal building-roof intersection is not representable for the supplied values." };
+                }
+                if (roofT >= 0 && inside(roof.x, building.distance, building.end) &&
+                    inside(roof.y, -building.halfWidth, building.halfWidth)) {
+                    addCandidate(roofT, roof, 'roof');
+                }
+            }
+
+            if (candidates.length === 0) {
+                const reason = angle < 0
+                    ? "The horizontal edge continues upward without a forward surface intersection."
+                    : "The horizontal edge has no modeled surface intersection.";
+                return noHit(reason);
+            }
+
+            const priority = { front: 0, 'side-left': 1, 'side-right': 2, roof: 3, ground: 4 };
+            candidates.sort((left, right) => {
+                const delta = left.t - right.t;
+                if (Math.abs(delta) > localTolerance(left.t, right.t)) return delta;
+                return priority[left.surface] - priority[right.surface];
+            });
+            const chosen = candidates[0];
+            let missedBuildingWidth = false;
+            if (building && chosen.surface === 'ground' && hasHorizontalTravel && direction.x > 0) {
+                const frontT = building.distance / direction.x;
+                const front = pointAt(frontT, direction, ha);
+                missedBuildingWidth = Number.isFinite(frontT) && frontT >= 0 && finitePoint3D(front) &&
+                    inside(front.z, 0, building.height) &&
+                    !inside(front.y, -building.halfWidth, building.halfWidth);
+            }
+            return {
+                valid: true,
+                status: 'hit',
+                surface: chosen.surface,
+                hitPoint: chosen.point,
+                plotPoint: chosen.point,
+                rayParameter: chosen.t,
+                reason: missedBuildingWidth
+                    ? "The edge clears the building width and continues to ground."
+                    : '',
+                missedBuildingWidth,
+                direction
+            };
+        }
+
         function calculateCoverage(inputs) {
             const validation = validateInputs(inputs);
             if (!validation.valid) return validation;
@@ -976,6 +1160,54 @@
             }
             for (const beam of Object.values(beams)) beam.plotPoint = finitePlotPoint(beam, inputs.ha, plotExtent, worldMaxY);
 
+            const plotBounds = {
+                maxX: worldMaxX,
+                maxAbsY: validation.building ? Math.max(1, validation.building.halfWidth) : 1,
+                maxZ: worldMaxY,
+                clipDistance: Math.max(20, Math.min(PLOT_CLIP_DISTANCE, Math.max(worldMaxX, worldMaxY)))
+            };
+            if (!Object.values(plotBounds).every(Number.isFinite) || plotBounds.clipDistance <= 0) {
+                return { valid: false, error: "The result is too large to plot safely." };
+            }
+
+            const horizontalBeams = {
+                left: {
+                    angle: validation.angles.main,
+                    azimuth: -inputs.hbw / 2,
+                    color: 'blue'
+                },
+                right: {
+                    angle: validation.angles.main,
+                    azimuth: inputs.hbw / 2,
+                    color: 'green'
+                }
+            };
+            for (const beam of Object.values(horizontalBeams)) {
+                const intersection = calculateHorizontalRayIntersection(
+                    inputs.ha, beam.angle, beam.azimuth, validation.building, plotBounds
+                );
+                if (!intersection.valid) return intersection;
+                Object.assign(beam, intersection);
+            }
+
+            const extendPlotBounds = (point) => {
+                if (!finitePoint3D(point)) return false;
+                plotBounds.maxX = Math.max(plotBounds.maxX, Math.abs(point.x));
+                plotBounds.maxAbsY = Math.max(plotBounds.maxAbsY, Math.abs(point.y));
+                plotBounds.maxZ = Math.max(plotBounds.maxZ, Math.abs(point.z));
+                return Object.values(plotBounds).every(Number.isFinite);
+            };
+            for (const beam of Object.values(beams)) {
+                if (!extendPlotBounds({ x: beam.plotPoint.x, y: 0, z: beam.plotPoint.y })) {
+                    return { valid: false, error: "The result is too large to plot safely." };
+                }
+            }
+            for (const beam of Object.values(horizontalBeams)) {
+                if (!extendPlotBounds(beam.plotPoint)) {
+                    return { valid: false, error: "The result is too large to plot safely." };
+                }
+            }
+
             let width = null;
             if (validation.building) {
                 const main = beams.main;
@@ -996,7 +1228,16 @@
                 }
             }
 
-            return { valid: true, inputs, building: validation.building, beams, plotExtent, width };
+            return {
+                valid: true,
+                inputs,
+                building: validation.building,
+                beams,
+                horizontalBeams,
+                plotExtent,
+                plotBounds,
+                width
+            };
         }
 
         function clearPlot() {
@@ -1061,6 +1302,7 @@
                 hbw: readInputNumber('hbw'),
                 bdistance: readInputNumber('bdistance'),
                 bheight: readInputNumber('bheight'),
+                bwidth: readInputNumber('bwidth'),
                 bdepth: readInputNumber('bdepth')
             };
             const result = calculateCoverage(inputs);
@@ -1106,8 +1348,37 @@
                 </div>`;
             }
 
+            const horizontalBeamLabels = { left: 'Left', right: 'Right' };
+            for (const [key, beam] of Object.entries(result.horizontalBeams)) {
+                const label = horizontalBeamLabels[key] || key;
+                let message;
+                if (beam.status === 'hit' && beam.surface === 'ground') {
+                    const widthNote = beam.missedBuildingWidth ? ' after missing the building width' : '';
+                    message = `${label} horizontal edge lands on ground at x=${beam.hitPoint.x.toFixed(2)} [m.] and y=${beam.hitPoint.y.toFixed(2)} [m.]${widthNote}`;
+                } else if (beam.status === 'hit' && beam.surface === 'front') {
+                    message = `${label} horizontal edge hits building front at x=${beam.hitPoint.x.toFixed(2)} [m.], y=${beam.hitPoint.y.toFixed(2)} [m.], z=${beam.hitPoint.z.toFixed(2)} [m.]`;
+                } else if (beam.status === 'hit' && (beam.surface === 'side-left' || beam.surface === 'side-right')) {
+                    const side = beam.surface === 'side-left' ? 'left' : 'right';
+                    message = `${label} horizontal edge hits building ${side} side at x=${beam.hitPoint.x.toFixed(2)} [m.], z=${beam.hitPoint.z.toFixed(2)} [m.]`;
+                } else if (beam.status === 'hit' && beam.surface === 'roof') {
+                    message = `${label} horizontal edge hits building roof at x=${beam.hitPoint.x.toFixed(2)} [m.], y=${beam.hitPoint.y.toFixed(2)} [m.]`;
+                } else {
+                    const direction = beam.angle > 90 || beam.angle < -90
+                        ? 'points backward'
+                        : beam.angle < 0
+                            ? 'goes upward'
+                            : 'has no modeled landing surface';
+                    message = `${label} horizontal edge ${direction} – Not Landing`;
+                }
+                beam.message = message;
+                resultsDiv.innerHTML += `<div style="color:${CANVAS_BEAM_COLORS[key]}">
+                    ${label} horizontal edge -3dB (Angle: ${beam.angle.toFixed(1)}°, Azimuth: ${beam.azimuth.toFixed(1)}°)<br>
+                    &nbsp;&nbsp;&nbsp;&nbsp;- ${message}
+                </div>`;
+            }
+
             prepareCanvasTransition();
-            draw(inputs.ha, result.beams, result.building, result.plotExtent);
+            draw(inputs.ha, result.beams, result.building, result.plotExtent, result.horizontalBeams, result.plotBounds);
             tiltMapState.hasValidCalculation = true;
             tiltMapState.isStale = false;
             tiltMapState.calculationResult = result;
@@ -1118,133 +1389,236 @@
         /* ============================================================
            DRAW
         ============================================================ */
-        function draw(HA, beams, building, maxX) {
+        const CANVAS_BEAM_COLORS = {
+            upper: '#1565c0', left: '#7655a3', main: '#b71c1c',
+            right: '#087f86', lower: '#1b6b32'
+        };
+
+        function projectPoint3D(point, frame) {
+            // Orthographic camera: 30° around the ground, elevated 28°.
+            // Rotate the world in plan; vertical walls stay vertical.
+            const x = point.x / frame.unit;
+            const y = point.y / frame.unit;
+            const z = point.z / frame.unit;
+            const across = x * 0.5 + y * Math.sqrt(3) / 2;
+            const depth = x * Math.sqrt(3) / 2 - y * 0.5;
+            const up = z * Math.cos(toRadians(28)) + depth * Math.sin(toRadians(28));
+            return {
+                x: frame.offsetX + (across - frame.minX) * frame.scale,
+                y: frame.offsetY + (frame.maxY - up) * frame.scale
+            };
+        }
+
+        function draw(HA, beams, building, maxX, horizontalBeams = {}, plotBounds = null) {
             const canvas = document.getElementById("plot");
+            if (!canvas || !canvas.getContext) return;
             const ctx = canvas.getContext("2d");
-            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            const W = canvas.width, H = canvas.height;
+            const scene = { left: 38, right: W - 236, top: 74, bottom: H - 98 };
+            const sidebarX = W - 200;
+            const world = (x, y, z) => ({ x, y, z });
+            const origin = world(0, 0, HA);
+            const base = world(0, 0, 0);
+            const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
+            const colors = CANVAS_BEAM_COLORS;
+            const entries = [
+                ['upper', 'U', 'Upper', beams.upper],
+                ['left', 'L', 'Left -3dB', horizontalBeams.left],
+                ['main', 'M', 'Main', beams.main],
+                ['right', 'R', 'Right -3dB', horizontalBeams.right],
+                ['lower', 'D', 'Lower', beams.lower]
+            ].filter((entry) => entry[3]).map(([key, code, label, beam]) => {
+                const p = beam.hitPoint || beam.plotPoint;
+                const point = key === 'left' || key === 'right'
+                    ? world(p.x, p.y, p.z) : world(p.x, 0, p.y);
+                return { key, code, label, beam, point, color: colors[key] };
+            });
+            // Clip only display copies. Keep the building in full and prevent
+            // distant ground landings from shrinking the local site.
+            const localExtent = building
+                ? Math.max(HA, building.end, building.height, building.width)
+                : Math.max(HA, 1);
+            const viewLimit = building ? localExtent * 1.3 : Math.max(250, Math.min(2000, HA * 12));
+            entries.forEach((entry) => {
+                let p = entry.point;
+                if (!entry.beam.hitPoint) {
+                    // Show forward non-landing rays far enough to read their
+                    // direction past the site; backward rays remain short.
+                    const direction = entry.beam.direction || {
+                        x: entry.beam.cos, y: 0, z: -entry.beam.sin
+                    };
+                    const length = Math.abs(entry.beam.angle) > 90 ? NON_FORWARD_CLIP_DISTANCE : viewLimit;
+                    const candidate = pointAt(length, direction, HA);
+                    if (finitePoint3D(candidate)) p = candidate;
+                }
+                const span = Math.max(Math.abs(p.x), Math.abs(p.y), Math.abs(p.z - HA));
+                entry.clipped = span > viewLimit;
+                const ratio = entry.clipped ? viewLimit / span : 1;
+                entry.end = world(p.x * ratio, p.y * ratio, HA + (p.z - HA) * ratio);
+                entry.landingVisible = Boolean(entry.beam.hitPoint) && !entry.clipped;
+            });
 
-            const margin = 50;
-            const canvasW = canvas.width;
-            const canvasH = canvas.height;
-            const siteType = getSelectedSiteType();
-            let scaleX, scaleY, baseY;
-
-            let maxHeight = HA;
-            if (building) maxHeight = Math.max(HA, building.height);
-
-            if (siteType === "Macro") {
-                scaleX = (canvasW - margin * 2) / (maxX * 1.1);
-                scaleY = (canvasH - margin * 2) / (maxHeight * 1.1);
-                baseY = canvasH - margin;
-            } else {
-                const worldMaxX = maxX * 1.1;
-                const worldMaxY = maxHeight * 1.1;
-                const scaleX_space = (canvasW - margin * 2) / worldMaxX;
-                const scaleY_space = (canvasH - margin * 2) / worldMaxY;
-                const scale = Math.min(scaleX_space, scaleY_space);
-                scaleX = scale;
-                scaleY = scale;
-                const contentHeightPx = worldMaxY * scale;
-                baseY = margin + (canvasH - 2 * margin - contentHeightPx) / 2 + contentHeightPx;
-            }
-
-            const baseX = margin;
-            const antennaTopY = baseY - HA * scaleY;
-
-            /* Ground */
-            ctx.setLineDash([4, 4]);
-            ctx.beginPath();
-            ctx.moveTo(0, baseY);
-            ctx.lineTo(canvasW, baseY);
-            ctx.strokeStyle = "#aaa";
-            ctx.lineWidth = 1;
-            ctx.stroke();
-            ctx.setLineDash([]);
-
-            /* Antenna tower */
-            const towerW = 14;
-            const grad = ctx.createLinearGradient(baseX - towerW / 2, 0, baseX + towerW / 2, 0);
-            grad.addColorStop(0, "#555");
-            grad.addColorStop(0.5, "#888");
-            grad.addColorStop(1, "#555");
-            ctx.fillStyle = grad;
-            ctx.fillRect(baseX - towerW / 2, antennaTopY, towerW, baseY - antennaTopY);
-
-            /* Antenna head */
-            ctx.fillStyle = "#333";
-            ctx.fillRect(baseX - 8, antennaTopY - 8, 16, 8);
-
-            /* Height label */
-            ctx.fillStyle = "#333";
-            ctx.font = "bold 12px 'IBM Plex Mono', monospace";
-            ctx.textAlign = "right";
-            ctx.fillText(`${HA}m`, baseX - 10, antennaTopY + 4);
-
-            /* Building */
+            let corners = null;
             if (building) {
-                const bx = baseX + building.distance * scaleX;
-                const bw = building.depth * scaleX;
-                const bh = building.height * scaleY;
-
-                /* Building fill */
-                const buildGrad = ctx.createLinearGradient(bx, baseY - bh, bx + bw, baseY);
-                buildGrad.addColorStop(0, "rgba(100,200,80,0.55)");
-                buildGrad.addColorStop(1, "rgba(60,150,40,0.35)");
-                ctx.fillStyle = buildGrad;
-                ctx.fillRect(bx, baseY - bh, bw, bh);
-
-                /* Building border */
-                ctx.strokeStyle = "rgba(80,180,60,0.7)";
-                ctx.lineWidth = 1.5;
-                ctx.strokeRect(bx, baseY - bh, bw, bh);
-
-                /* Building labels */
-                ctx.fillStyle = "#222";
-                ctx.font = "11px 'IBM Plex Mono', monospace";
-                ctx.textAlign = "center";
-                ctx.fillText(`H=${building.height.toFixed(0)}m`, bx + bw / 2, baseY - bh / 2 - 8);
-                ctx.fillText(`D=${building.depth.toFixed(0)}m`, bx + bw / 2, baseY - bh / 2 + 8);
+                const d = building.distance, e = building.end, w = building.halfWidth, h = building.height;
+                corners = {
+                    fl: world(d, -w, 0), fr: world(d, w, 0),
+                    bl: world(e, -w, 0), br: world(e, w, 0),
+                    flt: world(d, -w, h), frt: world(d, w, h),
+                    blt: world(e, -w, h), brt: world(e, w, h)
+                };
             }
-
-            /* Beams */
-            const beamColorMap = {
-                blue: { stroke: '#2196F3', label: '#1565C0' },
-                red: { stroke: '#F44336', label: '#B71C1C' },
-                green: { stroke: '#4CAF50', label: '#1B5E20' }
+            const points = [origin, base, ...entries.map((e) => e.end), ...(corners ? Object.values(corners) : [])];
+            const forward = Math.max(1, ...points.map((p) => p.x));
+            const lateral = Math.max(forward * 0.17, 1, ...points.map((p) => Math.abs(p.y)));
+            const ground = [world(0, -lateral, 0), world(forward, -lateral, 0),
+                world(forward, lateral, 0), world(0, lateral, 0)];
+            points.push(...ground);
+            const unit = Math.max(1, ...points.flatMap((p) => [Math.abs(p.x), Math.abs(p.y), Math.abs(p.z)]));
+            const rawFrame = { unit, offsetX: 0, offsetY: 0, minX: 0, maxY: 0, scale: 1 };
+            const raw = points.map((p) => projectPoint3D(p, rawFrame));
+            const minX = Math.min(...raw.map((p) => p.x)), maxSX = Math.max(...raw.map((p) => p.x));
+            const minY = Math.min(...raw.map((p) => p.y)), maxSY = Math.max(...raw.map((p) => p.y));
+            const width = Math.max(1e-9, maxSX - minX), height = Math.max(1e-9, maxSY - minY);
+            const scale = Math.min((scene.right - scene.left) / width, (scene.bottom - scene.top) / height);
+            const frame = {
+                unit, scale, minX, maxY: -minY,
+                offsetX: scene.left + (scene.right - scene.left - width * scale) / 2,
+                offsetY: scene.top + (scene.bottom - scene.top - height * scale) / 2
+            };
+            const project = (p) => projectPoint3D(p, frame);
+            const text = (value, x, y, color = '#294354', size = 12, bold = false, align = 'left') => {
+                ctx.font = (bold ? 'bold ' : '') + size + 'px Sora, sans-serif';
+                ctx.textAlign = align;
+                ctx.fillStyle = color;
+                ctx.fillText(value, x, y);
+            };
+            const line = (a, b, color, width = 1, dash = []) => {
+                ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
+                ctx.strokeStyle = color; ctx.lineWidth = width; ctx.setLineDash(dash);
+                ctx.stroke(); ctx.setLineDash([]);
+            };
+            const path = (pts, fill, stroke = '#9aafb4') => {
+                ctx.beginPath();
+                pts.map(project).forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
+                ctx.closePath(); ctx.fillStyle = fill; ctx.fill();
+                ctx.strokeStyle = stroke; ctx.lineWidth = 1; ctx.stroke();
+            };
+            const arrow = (a, b, color, width = 1.4) => {
+                const angle = Math.atan2(b.y - a.y, b.x - a.x);
+                line(a, b, color, width);
+                for (const offset of [-0.5, 0.5]) line(b, {
+                    x: b.x - 7 * Math.cos(angle + offset),
+                    y: b.y - 7 * Math.sin(angle + offset)
+                }, color, width);
             };
 
-            let labelOffset = 0;
-            for (const [key, beam] of Object.entries(beams)) {
-                const x = baseX + beam.plotPoint.x * scaleX;
-                const y = baseY - beam.plotPoint.y * scaleY;
-                const c = beamColorMap[beam.color] || { stroke: beam.color, label: beam.color };
+            ctx.clearRect(0, 0, W, H);
+            ctx.fillStyle = '#f5f8f7'; ctx.fillRect(0, 0, W, H);
+            text('Beam paths', 24, 28, '#294354', 16, true);
+            text('REAR VIEW · 30° TURN', 24, 48, '#617682', 10);
+            text('BEAM / TILT / LANDING', sidebarX, 28, '#617682', 10, true);
+            line({x: sidebarX - 18, y: 18}, {x: sidebarX - 18, y: H - 76}, '#d7e1e1');
 
-                ctx.beginPath();
-                ctx.moveTo(baseX, antennaTopY);
-                ctx.lineTo(x, y);
-                ctx.strokeStyle = c.stroke;
-                ctx.lineWidth = 2.5;
-                ctx.stroke();
-
-                /* Physical hits get an end dot; clipped no-hit rays remain direction-only. */
-                if (beam.hitPoint) {
-                    ctx.beginPath();
-                    ctx.arc(x, y, 4, 0, Math.PI * 2);
-                    ctx.fillStyle = c.stroke;
-                    ctx.fill();
-                }
-
-                /* Beam label */
-                ctx.fillStyle = c.label;
-                ctx.font = "bold 11px 'IBM Plex Mono', monospace";
-                ctx.textAlign = "left";
-                ctx.fillText(
-                    `${key.charAt(0).toUpperCase() + key.slice(1)}: ${beam.angle.toFixed(1)}°`,
-                    baseX + 42,
-                    antennaTopY - 12 + labelOffset * 15
-                );
-                labelOffset++;
+            // A solid ground footprint, opaque faces and contact shadows provide
+            // depth cues without filling the volume between the beam edges.
+            path(ground, '#e9f0ec', '#cddad3');
+            for (let i = 1; i <= 3; i++) {
+                const t = i / 4;
+                line(project(world(forward * t, -lateral, 0)), project(world(forward * t, lateral, 0)), '#d3ded7');
+                line(project(world(0, lateral * (2 * t - 1), 0)), project(world(forward, lateral * (2 * t - 1), 0)), '#d3ded7');
             }
+            if (corners) {
+                const c = corners;
+                path([c.fl, c.fr, c.br, c.bl], '#bfcfc7', '#bfcfc7');
+                // This camera sees the front, right side and roof.
+                path([c.fr, c.br, c.brt, c.frt], '#9db3bc', '#698692');
+                path([c.fl, c.fr, c.frt, c.flt], '#c7d6dc', '#698692');
+                path([c.flt, c.frt, c.brt, c.blt], '#e2e8e6', '#698692');
+            }
+            const antenna = project(origin), foot = project(base);
+            line(foot, antenna, '#c7d5d5', 10);
+            line(foot, antenna, '#405b67', 5);
+            line({x:foot.x-9,y:foot.y}, {x:foot.x+9,y:foot.y}, '#405b67', 3);
+            ctx.fillStyle = '#f5f8f7'; ctx.fillRect(antenna.x-5, antenna.y-10, 10, 17);
+            ctx.strokeStyle = '#405b67'; ctx.lineWidth = 1.6;
+            ctx.strokeRect(antenna.x-5, antenna.y-10, 10, 17);
+
+            const occupied = [{x:antenna.x-12,y:antenna.y-18,w:24,h:36}];
+            const markers = [];
+            // Draw every beam before placing labels, so later strokes cannot
+            // cover earlier labels. End labels use collision-aware short codes.
+            entries.forEach((e) => {
+                const end = project(e.end);
+                line(antenna, end, e.color, e.key === 'main' ? 2.8 : 2.2,
+                    e.beam.hitPoint ? [] : [6, 4]);
+                if (e.landingVisible) {
+                    ctx.beginPath(); ctx.arc(end.x, end.y, 3.5, 0, Math.PI * 2);
+                    ctx.fillStyle = e.color; ctx.fill();
+                } else {
+                    const angle = Math.atan2(end.y - antenna.y, end.x - antenna.x);
+                    for (const off of [-0.5, 0.5]) line(end, {
+                        x: end.x - 7 * Math.cos(angle + off), y: end.y - 7 * Math.sin(angle + off)
+                    }, e.color, 1.5);
+                }
+                markers.push({entry:e, end});
+            });
+            markers.forEach(({entry:e, end}, index) => {
+                const candidates = [[12,-24],[12,8],[-32,-24],[-32,8],[0,-44],[0,28],
+                    [28,0],[-48,0],[28,32],[-32,34],[12,52],[-32,-60],[44,12],[-64,12]];
+                let box;
+                for (const [dx,dy] of candidates) {
+                    const candidate = {
+                        x: clamp(end.x+dx, 18, sidebarX-48),
+                        y: clamp(end.y+dy, 60, H-83), w:22, h:20
+                    };
+                    const coversBeam = markers.some((m) => Array.from({length:25}, (_,j) => j/24).some((t) => {
+                        const x = antenna.x + (m.end.x-antenna.x)*t;
+                        const y = antenna.y + (m.end.y-antenna.y)*t;
+                        return x > candidate.x-3 && x < candidate.x+25 && y > candidate.y-3 && y < candidate.y+23;
+                    }));
+                    if (!coversBeam && !occupied.some((r) => candidate.x < r.x+r.w+4 && candidate.x+22+4 > r.x &&
+                        candidate.y < r.y+r.h+4 && candidate.y+20+4 > r.y)) { box = candidate; break; }
+                }
+                if (!box) box = {x:18, y:70 + index*26, w:22,h:20};
+                occupied.push(box);
+                line(end, {x:box.x+11,y:box.y+10}, '#82969d', 0.8);
+                ctx.fillStyle = '#f5f8f7'; ctx.fillRect(box.x,box.y,22,20);
+                text(e.code, box.x+11, box.y+14, e.color, 12, true, 'center');
+            });
+
+            // Fixed text areas are deliberately outside the fitted geometry.
+            entries.forEach((e, i) => {
+                const y = 59 + i * 57;
+                text(e.code, sidebarX+7, y, e.color, 12, true, 'center');
+                text(e.label + ' · ' + e.beam.angle.toFixed(1) + '°', sidebarX+24, y, e.color, 12, true);
+                const result = e.beam.surface === 'front' ? 'Building front' :
+                    e.beam.surface === 'roof' ? 'Building roof' :
+                    e.beam.surface === 'ground' ? 'Ground' :
+                    e.beam.surface ? e.beam.surface.replace('side-', 'Building side: ') : 'No landing';
+                text(e.clipped ? (e.beam.hitPoint ? result + ' beyond view' : 'Continues beyond view') : result,
+                    sidebarX+24, y+17, '#526976', 11);
+            });
+            text('● Landing   › Continues', sidebarX, 359, '#526976', 11);
+            text('Dashed: no landing', sidebarX, 377, '#526976', 11);
+            text('L / R: horizontal edges', sidebarX, 401, '#617682', 10);
+            text('U / D: upper / lower', sidebarX, 417, '#617682', 10);
+
+            const axisA = project(world(forward*0.12, -lateral*0.8, 0));
+            const axisB = project(world(forward*0.32, -lateral*0.8, 0));
+            arrow(axisA, axisB, '#7b9286');
+            text('FORWARD', clamp(axisA.x-7,18,scene.right-70), clamp(axisA.y+18,65,H-83), '#61796e', 9);
+            line({x:24,y:H-68},{x:W-24,y:H-68},'#d7e1e1');
+            text('BASE STATION',24,H-47,'#617682',10,true);
+            text('Antenna ' + HA.toFixed(1) + ' m',24,H-26,'#294354',12);
+            text(building ? 'BUILDING' : 'OPEN GROUND',220,H-47,'#617682',10,true);
+            text(building
+                ? 'H=' + building.height.toFixed(0) + 'm   W=' + building.width.toFixed(0) + 'm   D=' + building.depth.toFixed(0) + 'm'
+                : 'No building distance entered',220,H-26,'#294354',12);
+            text(building ? 'Distance ' + building.distance.toFixed(0) + ' m' : 'Distances in results',
+                W-24,H-47,'#617682',11,false,'right');
+            text(entries.some((e)=>e.clipped) ? 'VIEW LIMIT · arrows continue' : 'Same scale on all axes',
+                W-24,H-26,'#617682',10,false,'right');
         }
 
         /* ============================================================
@@ -1268,7 +1642,7 @@
         function setupCalculatorInputs() {
             [
                 'ha', 'mtilt', 'etilt', 'vbw', 'hbw',
-                'bdistance', 'bheight', 'bdepth'
+                'bdistance', 'bheight', 'bwidth', 'bdepth'
             ].forEach((id) => {
                 const input = document.getElementById(id);
                 if (!input || typeof input.addEventListener !== 'function') return;

@@ -16,7 +16,8 @@ const base = {
   hbw: '66',
   bdistance: '',
   bheight: '50',
-  bdepth: '30'
+  bdepth: '30',
+  bwidth: '30'
 };
 
 function makeCanvas() {
@@ -28,12 +29,17 @@ function makeCanvas() {
     beginPath(...args) { calls.push(['beginPath', ...args]); },
     moveTo(...args) { calls.push(['moveTo', ...args]); },
     lineTo(...args) { calls.push(['lineTo', ...args]); },
-    stroke(...args) { calls.push(['stroke', ...args]); },
+    stroke(...args) { calls.push(['stroke', context.strokeStyle, context.lineWidth, ...args]); },
     fillRect(...args) { calls.push(['fillRect', ...args]); },
     strokeRect(...args) { calls.push(['strokeRect', ...args]); },
     arc(...args) { calls.push(['arc', ...args]); },
     fill(...args) { calls.push(['fill', ...args]); },
     fillText(...args) { calls.push(['fillText', ...args]); },
+    closePath(...args) { calls.push(['closePath', ...args]); },
+    save(...args) { calls.push(['save', ...args]); },
+    restore(...args) { calls.push(['restore', ...args]); },
+    strokeStyle: '',
+    lineWidth: 1,
     createLinearGradient(...args) {
       calls.push(['createLinearGradient', ...args]);
       return { addColorStop(...stopArgs) { calls.push(['addColorStop', ...stopArgs]); } };
@@ -80,12 +86,50 @@ function beam(result, name) {
   return result.drawArgs[1][name];
 }
 
+function horizontalBeam(result, name) {
+  assert.ok(result.drawArgs, `expected a draw for horizontal ${name}`);
+  assert.ok(result.drawArgs[4], 'expected horizontal beam results');
+  return result.drawArgs[4][name];
+}
+
 function assertFiniteCanvas(result, label) {
   for (const [name, call] of result.canvas.context.calls.entries()) {
     for (const value of call.slice(1)) {
       if (typeof value === 'number') assert.ok(Number.isFinite(value), `${label}: canvas call ${name} has ${value}`);
     }
   }
+}
+
+function assertCanvasInsideViewport(result, label) {
+  const width = result.canvas.width;
+  const height = result.canvas.height;
+  const assertCoordinate = (value, minimum, maximum, call) => {
+    assert.ok(value >= minimum - 1e-6 && value <= maximum + 1e-6,
+      `${label}: ${call[0]} coordinate ${value} is outside ${minimum}..${maximum}`);
+  };
+
+  for (const call of result.canvas.context.calls) {
+    if (call[0] === 'moveTo' || call[0] === 'lineTo' || call[0] === 'arc') {
+      assertCoordinate(call[1], 0, width, call);
+      assertCoordinate(call[2], 0, height, call);
+    } else if (call[0] === 'fillText') {
+      assertCoordinate(call[2], 0, width, call);
+      assertCoordinate(call[3], 0, height, call);
+    } else if (call[0] === 'fillRect' || call[0] === 'strokeRect') {
+      assertCoordinate(call[1], 0, width, call);
+      assertCoordinate(call[2], 0, height, call);
+      assert.ok(call[1] + call[3] <= width + 1e-6,
+        `${label}: ${call[0]} extends beyond canvas width`);
+      assert.ok(call[2] + call[4] <= height + 1e-6,
+        `${label}: ${call[0]} extends beyond canvas height`);
+    }
+  }
+}
+
+function canvasText(result) {
+  return result.canvas.context.calls
+    .filter((call) => call[0] === 'fillText')
+    .map((call) => String(call[1]));
 }
 
 function assertNear(actual, expected, epsilon, label) {
@@ -153,7 +197,8 @@ function testValidationAndClearing() {
     { bheight: '', bdistance: '100' }, { bdepth: '', bdistance: '100' }, { bdistance: '-10' },
     { bdistance: '0' }, { bdistance: '100', bdepth: '-30' }, { vbw: '-6.5' },
     { bdistance: '100', hbw: '-60' }, { bdistance: '100', hbw: '180' },
-    { ha: '-1' }
+    { ha: '-1' }, { bwidth: '', bdistance: '100' }, { bwidth: '0', bdistance: '100' },
+    { bwidth: '-30', bdistance: '100' }, { bwidth: '1e309', bdistance: '100' }
   ];
   for (const overrides of invalidCases) {
     const result = run(overrides);
@@ -173,7 +218,7 @@ function testValidationAndClearing() {
 
 function testBlankBuildingIsolation() {
   const baseline = run();
-  const weirdIgnored = run({ bheight: '-100000000000000000000000000000000000000', bdepth: '1e309' });
+  const weirdIgnored = run({ bheight: '-100000000000000000000000000000000000000', bdepth: '1e309', bwidth: '1e309' });
   assert.equal(weirdIgnored.alerts.length, 0);
   for (const name of ['upper', 'main', 'lower']) {
     assert.equal(beam(weirdIgnored, name).surface, beam(baseline, name).surface);
@@ -202,6 +247,153 @@ function testNoHitPlotAndDrawAdapter() {
   assertFiniteCanvas(upward, 'all-upward');
   const lines = upward.canvas.context.calls.filter((call) => call[0] === 'lineTo');
   assert.ok(lines.length >= 4, 'draw adapter did not draw finite clipped rays');
+}
+
+function testHorizontalEdgesGround() {
+  const result = run({ ha: 30, mtilt: 30, etilt: 0, hbw: 60, bdistance: '' });
+  const left = horizontalBeam(result, 'left');
+  const right = horizontalBeam(result, 'right');
+
+  assert.equal(left.angle, 30);
+  assert.equal(right.angle, 30);
+  assert.equal(left.azimuth, -30);
+  assert.equal(right.azimuth, 30);
+  assert.equal(left.surface, 'ground');
+  assert.equal(right.surface, 'ground');
+  assertNear(left.hitPoint.x, 45, 1e-8, 'left ground x');
+  assertNear(right.hitPoint.x, 45, 1e-8, 'right ground x');
+  assertNear(Math.abs(left.hitPoint.y), 25.980762, 1e-6, 'left/right ground y');
+  assertNear(left.hitPoint.z, 0, 1e-12, 'left ground z');
+  assertNear(right.hitPoint.z, 0, 1e-12, 'right ground z');
+  assertNear(left.hitPoint.y, -right.hitPoint.y, 1e-8, 'symmetric ground y');
+}
+
+function testHorizontalEdgesUseBuildingWidth() {
+  const blocked = run({
+    ha: 30, mtilt: 30, etilt: 0, hbw: 60,
+    bdistance: 10, bheight: 25, bdepth: 30, bwidth: 20
+  });
+  assert.equal(horizontalBeam(blocked, 'left').surface, 'front');
+  assert.equal(horizontalBeam(blocked, 'right').surface, 'front');
+  assertNear(Math.abs(horizontalBeam(blocked, 'left').hitPoint.y), 5.773503, 1e-6, 'blocked edge y');
+  assert.match(textOf(blocked), /Left horizontal edge/);
+  assert.match(textOf(blocked), /Right horizontal edge/);
+  const labels = canvasText(blocked);
+  assert.ok(labels.some((label) => label.includes('W=20m')), '3D canvas omitted building width label');
+  assert.ok(labels.some((label) => label.includes('Left -3dB')), '3D canvas omitted left edge label');
+  assert.ok(labels.some((label) => label.includes('Main ·')), '3D canvas omitted main beam label');
+  assert.ok(labels.some((label) => label.includes('Right -3dB')), '3D canvas omitted right edge label');
+
+  const tooWide = run({
+    ha: 30, mtilt: 30, etilt: 0, hbw: 60,
+    bdistance: 10, bheight: 25, bdepth: 30, bwidth: 10
+  });
+  assert.equal(horizontalBeam(tooWide, 'left').surface, 'ground');
+  assert.equal(horizontalBeam(tooWide, 'right').surface, 'ground');
+  assert.match(textOf(tooWide), /after missing the building width/);
+}
+
+function testHorizontalEdgesNoHitAndFiniteDrawing() {
+  const upward = run({ ha: 30, mtilt: -10, etilt: 0, hbw: 60, bdistance: '' });
+  const backward = run({ ha: 30, mtilt: 95, etilt: 0, hbw: 60, bdistance: '' });
+  for (const [label, result] of [['upward', upward], ['backward', backward]]) {
+    for (const name of ['left', 'right']) {
+      const ray = horizontalBeam(result, name);
+      assert.equal(ray.status, 'no_forward_hit', `${label} ${name} status`);
+      assert.equal(ray.surface, null, `${label} ${name} surface`);
+      assert.equal(ray.hitPoint, null, `${label} ${name} hit point`);
+      assert.ok(Number.isFinite(ray.plotPoint.x), `${label} ${name} plot x`);
+      assert.ok(Number.isFinite(ray.plotPoint.y), `${label} ${name} plot y`);
+      assert.ok(Number.isFinite(ray.plotPoint.z), `${label} ${name} plot z`);
+    }
+    assertFiniteCanvas(result, `${label} horizontal rays`);
+  }
+  assert.ok(horizontalBeam(backward, 'left').plotPoint.x < 0, 'backward left edge should clip behind antenna');
+}
+
+function testHighTiltKeepsHorizontalEdgesValid() {
+  const result = run({
+    ha: 500, mtilt: 75, etilt: 0, vbw: 30, hbw: 30,
+    bdistance: 40, bheight: 200, bdepth: 100, bwidth: 100
+  }, '', 'Small');
+  assert.equal(result.alerts.length, 0);
+  assert.equal(beam(result, 'lower').angle, 90);
+  assert.equal(beam(result, 'lower').surface, 'ground');
+  for (const name of ['left', 'right']) {
+    const edge = horizontalBeam(result, name);
+    assert.equal(edge.angle, 75);
+    assert.equal(edge.status, 'hit');
+    assert.equal(edge.surface, 'roof');
+    assert.ok(Number.isFinite(edge.hitPoint.x));
+    assert.ok(Number.isFinite(edge.hitPoint.y));
+    assert.ok(Number.isFinite(edge.hitPoint.z));
+  }
+  assertFiniteCanvas(result, 'high-tilt horizontal edges');
+}
+
+function testCanvasViewFitAndReadableNoBuilding() {
+  const result = run({ bdistance: '' });
+  assertFiniteCanvas(result, 'rear-view no-building scene');
+  assertCanvasInsideViewport(result, 'rear-view no-building scene');
+  const labels = canvasText(result);
+  assert.ok(labels.some((label) => label.includes('REAR VIEW')), 'canvas omitted rear-view orientation');
+  assert.ok(labels.some((label) => label.includes('FORWARD')), 'canvas omitted forward direction');
+  assert.ok(labels.some((label) => label.includes('Upper ·')), 'canvas omitted upper beam legend item');
+  assert.ok(labels.some((label) => label.includes('Left -3dB')), 'canvas omitted left legend item');
+  assert.ok(labels.some((label) => label.includes('Main ·')), 'canvas omitted main legend item');
+  assert.ok(labels.some((label) => label.includes('Right -3dB')), 'canvas omitted right legend item');
+  assert.ok(labels.some((label) => label.includes('Lower ·')), 'canvas omitted lower beam legend item');
+
+  const nearlyLevel = run({
+    ha: 30, mtilt: 0.0001, etilt: 0, vbw: 6.5, hbw: 66, bdistance: ''
+  });
+  assert.equal(nearlyLevel.alerts.length, 0);
+  assert.ok(beam(nearlyLevel, 'main').hitPoint.x > 100000,
+    'nearly level calculation should retain its actual ground distance');
+  assertFiniteCanvas(nearlyLevel, 'capped no-building scene');
+  assertCanvasInsideViewport(nearlyLevel, 'capped no-building scene');
+  assert.ok(canvasText(nearlyLevel).some((label) => label.includes('VIEW LIMIT')),
+    'capped no-building scene omitted continuation marker');
+}
+
+function testCanvasViewFitWithBuilding() {
+  const result = run({
+    ha: 100, mtilt: 30, etilt: 0, vbw: 10, hbw: 60,
+    bdistance: 100, bheight: 80, bdepth: 30, bwidth: 40
+  });
+  assertFiniteCanvas(result, 'rear-view building scene');
+  assertCanvasInsideViewport(result, 'rear-view building scene');
+  const labels = canvasText(result);
+  assert.ok(labels.some((label) => label.includes('BUILDING')), 'canvas omitted building caption');
+  assert.ok(labels.some((label) => label.includes('H=80m')), 'canvas omitted building height dimension');
+  assert.ok(labels.some((label) => label.includes('W=40m')), 'canvas omitted building width dimension');
+  assert.ok(labels.some((label) => label.includes('D=30m')), 'canvas omitted building depth dimension');
+}
+
+function testCanvasDrawsFiveBeamPaths() {
+  const result = run({
+    ha: 100, mtilt: 30, etilt: 0, vbw: 10, hbw: 60,
+    bdistance: 100, bheight: 80, bdepth: 30, bwidth: 40
+  });
+  const labels = canvasText(result);
+  for (const label of ['Upper ·', 'Left -3dB', 'Main ·', 'Right -3dB', 'Lower ·']) {
+    assert.ok(labels.some((text) => text.includes(label)), `five-beam canvas omitted ${label}`);
+  }
+  const beamPathStrokes = result.canvas.context.calls.filter((call) =>
+    call[0] === 'stroke' && (call[2] === 2.2 || call[2] === 2.8)
+  );
+  assert.equal(beamPathStrokes.length, 5, 'canvas did not draw exactly five beam paths');
+  assertFiniteCanvas(result, 'five-beam scene');
+  assertCanvasInsideViewport(result, 'five-beam scene');
+
+  const screenshot = run({ha:30,mtilt:0,etilt:0,vbw:30,hbw:30,bdistance:120,bheight:50,bwidth:30,bdepth:30});
+  assertCanvasInsideViewport(screenshot, 'reported label-overlap case');
+  assert.equal(screenshot.canvas.context.calls.filter((call)=>call[0]==='arc').length, 2,
+    'only main/front and lower/ground should have physical landing dots');
+  const distant = run({ha:30,mtilt:0.0001,etilt:0,vbw:6.5,hbw:66,bdistance:''});
+  assert.ok(beam(distant,'main').hitPoint.x > 100000, 'display clipping changed the physical result');
+  assert.equal(distant.canvas.context.calls.filter((call)=>call[0]==='arc').length, 0,
+    'clipped hits and non-landing rays must show continuation arrows, not landing dots');
 }
 
 function testSiteTypeScalingAdapters() {
@@ -331,6 +523,13 @@ const tests = [
   testBlankBuildingIsolation,
   testWidthAvailability,
   testNoHitPlotAndDrawAdapter,
+  testHorizontalEdgesGround,
+  testHorizontalEdgesUseBuildingWidth,
+  testHorizontalEdgesNoHitAndFiniteDrawing,
+  testHighTiltKeepsHorizontalEdgesValid,
+  testCanvasViewFitAndReadableNoBuilding,
+  testCanvasViewFitWithBuilding,
+  testCanvasDrawsFiveBeamPaths,
   testSiteTypeScalingAdapters,
   testOverflowIsInvalid,
   testDistantFrontTolerance,

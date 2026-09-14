@@ -1,12 +1,26 @@
-# Tilt Calculator V7 project notes
+# Tilt Calculator V8 project notes
 
-Consolidated: 2026-09-11. Current status reviewed and expanded: 2026-09-14. This is the single Markdown record for the ACTIVE calculator.
+Consolidated: 2026-09-11. Current status reviewed and expanded: 2026-09-15. This is the single Markdown record for the ACTIVE calculator, including its V7 history.
 
 ## Current status
 
-Calculation corrections, the staged UI redesign, the 3D horizontal-edge extension, and the first-canvas presentation redesign are implemented. On 2026-09-14, the calculator regression harness passed 20 suites and the map preview contract passed. This checks calculation and instrumented drawing behavior, not real RF propagation.
+Calculation corrections, the staged UI redesign, the 3D horizontal-edge extension, and the first-canvas presentation redesign are implemented. On 2026-09-15, the V8 calculator regression harness passed 21 suites, including building occlusion; map-preview and interaction/layout contracts also passed. This checks calculation and instrumented drawing behavior, not real RF propagation.
 
-### Latest active work — 2026-09-14
+### Latest active work — 2026-09-15: 45° view and beam visibility
+
+- Changed the ground-plane turn from 30° to 45°, keeping the 28° elevation. `BEAM_VIEW_CAMERA` supplies the same camera to screen projection and visibility calculations. The heading and browser title identify this prototype as V8.
+- Preserved all five calculated paths. Edge strokes are slimmer; the stronger main beam is drawn last with a small light outline so its direction remains readable at crossings. The legend groups Main, vertical Upper/Lower (VBW), and horizontal Left/Right (HBW).
+- Standardized canvas labels as a short code plus name and angle, for example `U Upper 1.8°`, `L Left 5.0°`, and `M Main 5.0°`. Removed the `-3dB` suffix and middle-dot separator from these labels. The edge definition in calculation remains unchanged; landing outcomes appear on the next line.
+- Replaced the simple mast stroke and rectangle with a tapered, braced mast and a shaded antenna panel. This is a screen-sized equipment symbol; all five rays still originate at the exact calculated antenna position.
+- Fixed the building-occlusion error: previously every beam was painted over the building, so a far-side ray looked as though it crossed the front wall even when it cleared the building and landed on ground. `beamVisibilitySegments()` now splits the displayed ray at the boundaries of the building's visible front, right, and roof faces and compares camera depth. A ray merely overlapping a face on screen stays solid if it is in front of that face.
+- Visibility uses affine clipping against projected face triangles, followed by interval merging. It returns contiguous visible/hidden parameter intervals without sampling away thin hidden sections. Common coordinate normalization and a narrow depth tolerance prevent a true front/roof landing from hiding behind its own surface. This works for any of the five paths, including rays with no landing.
+- **Current line meanings:** solid means visible to the observer; a lighter dashed section means hidden behind the building. A filled endpoint means a physical landing in view, an outlined endpoint means a physical landing hidden by the building, and an arrow means continuation/no landing or a physical hit beyond the display limit. The legend explains these meanings. Dashes no longer mean “no landing”; that older convention in the 2026-09-14 record is superseded.
+- Hidden sections describe the observer's line of sight, not RF penetration through the building. The physical intersection, surface, distance, `hitPoint`, and map contract remain authoritative. Display clipping and occlusion only affect the drawn copies.
+- Visually inspected six images rendered from the actual `draw()` function using a native Canvas implementation: side clearance with hidden Left/visible Right, horizontal no-hit rays, open ground, roof hits, distant nearly-horizontal ground hits, and a wide building. The local file URL is blocked by the browser tool, so these images establish canvas geometry/layout inspection rather than live browser/mobile verification.
+- Added regression checks for hidden Left/visible Right drawing styles, entering and leaving a building silhouette, visible front hits and above-roof rays, absence of occlusion without a building, scale invariance, and preservation of calculation results. An independent world-space observer-ray/box test checks the projected clipping over 606 sample positions.
+- Verification: 21 calculation suites passed; map-preview contract passed; interaction/layout contract passed; `git diff --check` clean. The interaction test double needed its existing building-width input, element dataset, and Canvas `closePath()` brought up to date before it could exercise the current page. No application workaround was introduced for that test-fixture mismatch.
+
+### Previous milestone — 2026-09-14
 
 - Added `Building Width (m)` as a required dimension only when a building distance is enabled. The footprint is centered on the main-beam axis, from `y = -width/2` to `y = +width/2`.
 - Kept the existing VBW upper/main/lower vertical results and map-preview contract. HBW now also creates Left and Right `-3 dB` edge rays at the main total tilt with azimuths `-HBW/2` and `+HBW/2`.
@@ -72,7 +86,7 @@ Keep executable tests separate: [calculation regression tests](CALCULATION_LOGIC
 | F6: stale valid result after invalid input | Clear old results and canvas when recalculation is invalid. | Validation/clearing suite passes. |
 | F7: non-finite no-hit drawing | Separate finite plotting endpoints from physical hit points. | No-hit, tiny-height, and overflow suites pass. |
 
-The model uses flat ground and a rectangular 3D building with a shared height datum. Main tilt is mechanical plus electrical; upper/lower angles subtract/add half VBW. The retained width convention is `2 * D * tan(HBW / 2) / cos(main angle)` for the existing antenna-local projected face-width report. Horizontal edge rays use a unit 3D direction vector and nearest-surface selection; the drawing is a perspective projection, not a full RF field simulation. Front, side, roof, and ground ties receive deterministic surface priority.
+The model uses flat ground and a rectangular 3D building with a shared height datum. Main tilt is mechanical plus electrical; upper/lower angles subtract/add half VBW. The retained width convention is `2 * D * tan(HBW / 2) / cos(main angle)` for the existing antenna-local projected face-width report. Horizontal edge rays use a unit 3D direction vector and nearest-surface selection; the drawing uses an orthographic projection, not a full RF field simulation. Front, side, roof, and ground ties receive deterministic surface priority.
 
 ## UI decisions and remaining review
 

@@ -1394,19 +1394,87 @@
             right: '#087f86', lower: '#1b6b32'
         };
 
-        function projectPoint3D(point, frame) {
-            // Orthographic camera: 30° around the ground, elevated 28°.
-            // Rotate the world in plan; vertical walls stay vertical.
-            const x = point.x / frame.unit;
-            const y = point.y / frame.unit;
-            const z = point.z / frame.unit;
-            const across = x * 0.5 + y * Math.sqrt(3) / 2;
-            const depth = x * Math.sqrt(3) / 2 - y * 0.5;
-            const up = z * Math.cos(toRadians(28)) + depth * Math.sin(toRadians(28));
+        const BEAM_VIEW_CAMERA = { turn: 45, elevation: 28 };
+
+        function cameraPoint3D(point, unit = 1) {
+            const turn = toRadians(BEAM_VIEW_CAMERA.turn);
+            const elevation = toRadians(BEAM_VIEW_CAMERA.elevation);
+            const x = point.x / unit, y = point.y / unit, z = point.z / unit;
+            const forward = x * Math.cos(turn) - y * Math.sin(turn);
             return {
-                x: frame.offsetX + (across - frame.minX) * frame.scale,
-                y: frame.offsetY + (frame.maxY - up) * frame.scale
+                x: x * Math.sin(turn) + y * Math.cos(turn),
+                y: z * Math.cos(elevation) + forward * Math.sin(elevation),
+                depth: forward * Math.cos(elevation) - z * Math.sin(elevation)
             };
+        }
+
+        function projectPoint3D(point, frame) {
+            const camera = cameraPoint3D(point, frame.unit);
+            return {
+                x: frame.offsetX + (camera.x - frame.minX) * frame.scale,
+                y: frame.offsetY + (frame.maxY - camera.y) * frame.scale
+            };
+        }
+
+        function buildingCorners3D(building) {
+            const d = building.distance, e = building.end, w = building.halfWidth, h = building.height;
+            return {
+                fl: {x:d,y:-w,z:0}, fr: {x:d,y:w,z:0},
+                bl: {x:e,y:-w,z:0}, br: {x:e,y:w,z:0},
+                flt: {x:d,y:-w,z:h}, frt: {x:d,y:w,z:h},
+                blt: {x:e,y:-w,z:h}, brt: {x:e,y:w,z:h}
+            };
+        }
+
+        // Presentation only: intersect a projected segment with each visible
+        // face AND compare camera depth. Screen overlap alone is not occlusion.
+        // Affine clipping gives exact entry/exit points, including thin faces.
+        function beamVisibilitySegments(start, end, building) {
+            if (!building) return [{t0:0, t1:1, hidden:false}];
+            const c = buildingCorners3D(building);
+            const unit = Math.max(1, ...[start, end, ...Object.values(c)]
+                .flatMap((p) => [Math.abs(p.x), Math.abs(p.y), Math.abs(p.z)]));
+            const a = cameraPoint3D(start, unit), b = cameraPoint3D(end, unit);
+            const faces = [[c.fl,c.fr,c.frt,c.flt], [c.fr,c.br,c.brt,c.frt], [c.flt,c.frt,c.brt,c.blt]];
+            const hidden = [];
+            for (const face of faces) {
+                const v = face.map((p) => cameraPoint3D(p, unit));
+                for (const [p,q,r] of [[v[0],v[1],v[2]], [v[0],v[2],v[3]]]) {
+                    const qx=q.x-p.x, qy=q.y-p.y, rx=r.x-p.x, ry=r.y-p.y;
+                    const det = qx*ry-qy*rx;
+                    if (Math.abs(det) <= Number.EPSILON * 32 * Math.max(qx*qx+qy*qy,rx*rx+ry*ry)) continue;
+                    const weights = (s) => {
+                        const u=((s.x-p.x)*ry-(s.y-p.y)*rx)/det;
+                        const w=(qx*(s.y-p.y)-qy*(s.x-p.x))/det;
+                        const faceDepth=(1-u-w)*p.depth+u*q.depth+w*r.depth;
+                        return [u,w,1-u-w,s.depth-faceDepth-Number.EPSILON*128];
+                    };
+                    const from = weights(a), to = weights(b);
+                    let lo=0, hi=1;
+                    for (let i=0;i<from.length;i++) {
+                        if (from[i]<0 && to[i]<0) { hi=-1; break; }
+                        if (from[i]<0) lo=Math.max(lo,from[i]/(from[i]-to[i]));
+                        if (to[i]<0) hi=Math.min(hi,from[i]/(from[i]-to[i]));
+                    }
+                    if (hi-lo>1e-10) hidden.push([lo,hi]);
+                }
+            }
+            hidden.sort((a,b)=>a[0]-b[0]);
+            const merged=[];
+            for (const interval of hidden) {
+                const last=merged[merged.length-1];
+                if (last && interval[0]<=last[1]+1e-10) last[1]=Math.max(last[1],interval[1]);
+                else merged.push(interval.slice());
+            }
+            const segments=[];
+            let cursor=0;
+            for (const [lo,hi] of merged) {
+                if (lo>cursor) segments.push({t0:cursor,t1:lo,hidden:false});
+                segments.push({t0:lo,t1:hi,hidden:true});
+                cursor=hi;
+            }
+            if (cursor<1) segments.push({t0:cursor,t1:1,hidden:false});
+            return segments;
         }
 
         function draw(HA, beams, building, maxX, horizontalBeams = {}, plotBounds = null) {
@@ -1423,9 +1491,9 @@
             const colors = CANVAS_BEAM_COLORS;
             const entries = [
                 ['upper', 'U', 'Upper', beams.upper],
-                ['left', 'L', 'Left -3dB', horizontalBeams.left],
+                ['left', 'L', 'Left', horizontalBeams.left],
                 ['main', 'M', 'Main', beams.main],
-                ['right', 'R', 'Right -3dB', horizontalBeams.right],
+                ['right', 'R', 'Right', horizontalBeams.right],
                 ['lower', 'D', 'Lower', beams.lower]
             ].filter((entry) => entry[3]).map(([key, code, label, beam]) => {
                 const p = beam.hitPoint || beam.plotPoint;
@@ -1458,16 +1526,11 @@
                 entry.landingVisible = Boolean(entry.beam.hitPoint) && !entry.clipped;
             });
 
-            let corners = null;
-            if (building) {
-                const d = building.distance, e = building.end, w = building.halfWidth, h = building.height;
-                corners = {
-                    fl: world(d, -w, 0), fr: world(d, w, 0),
-                    bl: world(e, -w, 0), br: world(e, w, 0),
-                    flt: world(d, -w, h), frt: world(d, w, h),
-                    blt: world(e, -w, h), brt: world(e, w, h)
-                };
-            }
+            const corners = building ? buildingCorners3D(building) : null;
+            entries.forEach((e) => {
+                e.segments = beamVisibilitySegments(origin, e.end, building);
+                e.endpointHidden = e.segments[e.segments.length-1].hidden;
+            });
             const points = [origin, base, ...entries.map((e) => e.end), ...(corners ? Object.values(corners) : [])];
             const forward = Math.max(1, ...points.map((p) => p.x));
             const lateral = Math.max(forward * 0.17, 1, ...points.map((p) => Math.abs(p.y)));
@@ -1516,7 +1579,7 @@
             ctx.clearRect(0, 0, W, H);
             ctx.fillStyle = '#f5f8f7'; ctx.fillRect(0, 0, W, H);
             text('Beam paths', 24, 28, '#294354', 16, true);
-            text('REAR VIEW · 30° TURN', 24, 48, '#617682', 10);
+            text('REAR VIEW · ' + BEAM_VIEW_CAMERA.turn + '° TURN', 24, 48, '#617682', 10);
             text('BEAM / TILT / LANDING', sidebarX, 28, '#617682', 10, true);
             line({x: sidebarX - 18, y: 18}, {x: sidebarX - 18, y: H - 76}, '#d7e1e1');
 
@@ -1537,24 +1600,53 @@
                 path([c.flt, c.frt, c.brt, c.blt], '#e2e8e6', '#698692');
             }
             const antenna = project(origin), foot = project(base);
-            line(foot, antenna, '#c7d5d5', 10);
-            line(foot, antenna, '#405b67', 5);
-            line({x:foot.x-9,y:foot.y}, {x:foot.x+9,y:foot.y}, '#405b67', 3);
-            ctx.fillStyle = '#f5f8f7'; ctx.fillRect(antenna.x-5, antenna.y-10, 10, 17);
-            ctx.strokeStyle = '#405b67'; ctx.lineWidth = 1.6;
-            ctx.strokeRect(antenna.x-5, antenna.y-10, 10, 17);
+            const screenFace = (pts, fill) => {
+                ctx.beginPath();
+                pts.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));
+                ctx.closePath(); ctx.fillStyle=fill; ctx.fill();
+                ctx.strokeStyle='#526d79'; ctx.lineWidth=1; ctx.stroke();
+            };
+            // A tapered braced mast and shaded panel read as site equipment.
+            // Symbol dimensions are in pixels; the beam origin stays exact.
+            const mastTop = {x:antenna.x-7,y:Math.min(antenna.y+12,foot.y)};
+            const mastHeight = foot.y-mastTop.y;
+            if (mastHeight>24) {
+                screenFace([{x:foot.x-13,y:foot.y},{x:foot.x+1,y:foot.y},
+                    {x:mastTop.x+2,y:mastTop.y},{x:mastTop.x-2,y:mastTop.y}], '#d9e2e2');
+                for (let i=0;i<4;i++) {
+                    const t=i/4, next=(i+1)/4;
+                    line({x:mastTop.x-(2+5*t),y:mastTop.y+mastHeight*t},
+                        {x:mastTop.x+(2+5*next),y:mastTop.y+mastHeight*next}, '#8b9ea6',0.8);
+                    line({x:mastTop.x+(2+5*t),y:mastTop.y+mastHeight*t},
+                        {x:mastTop.x-(2+5*next),y:mastTop.y+mastHeight*next}, '#8b9ea6',0.8);
+                }
+            } else line(foot,antenna,'#526d79',3);
+            line({x:foot.x-17,y:foot.y+2},{x:foot.x+5,y:foot.y+2},'#526d79',3);
+            screenFace([{x:antenna.x-13,y:antenna.y-15},{x:antenna.x-5,y:antenna.y-19},
+                {x:antenna.x-5,y:antenna.y+12},{x:antenna.x-13,y:antenna.y+16}], '#91a8b3');
+            screenFace([{x:antenna.x-5,y:antenna.y-19},{x:antenna.x+2,y:antenna.y-14},
+                {x:antenna.x+2,y:antenna.y+16},{x:antenna.x-5,y:antenna.y+12}], '#edf2f2');
 
             const occupied = [{x:antenna.x-12,y:antenna.y-18,w:24,h:36}];
             const markers = [];
             // Draw every beam before placing labels, so later strokes cannot
             // cover earlier labels. End labels use collision-aware short codes.
-            entries.forEach((e) => {
+            // Edges first, main last: the centre direction remains legible at crossings.
+            [...entries].sort((a,b)=>Number(a.key==='main')-Number(b.key==='main')).forEach((e) => {
                 const end = project(e.end);
-                line(antenna, end, e.color, e.key === 'main' ? 2.8 : 2.2,
-                    e.beam.hitPoint ? [] : [6, 4]);
+                const at = (t) => ({x:antenna.x+(end.x-antenna.x)*t,y:antenna.y+(end.y-antenna.y)*t});
+                e.segments.forEach((segment) => {
+                    const a=at(segment.t0), b=at(segment.t1);
+                    const width=e.key==='main'?3:1.7;
+                    if (!segment.hidden) line(a,b,'#f5f8f7',width+2);
+                    ctx.globalAlpha=segment.hidden?0.65:1;
+                    line(a,b,e.color,segment.hidden?1.3:width,segment.hidden?[4,4]:[]);
+                    ctx.globalAlpha=1;
+                });
                 if (e.landingVisible) {
                     ctx.beginPath(); ctx.arc(end.x, end.y, 3.5, 0, Math.PI * 2);
-                    ctx.fillStyle = e.color; ctx.fill();
+                    if (e.endpointHidden) { ctx.strokeStyle=e.color; ctx.lineWidth=1.5; ctx.stroke(); }
+                    else { ctx.fillStyle = e.color; ctx.fill(); }
                 } else {
                     const angle = Math.atan2(end.y - antenna.y, end.x - antenna.x);
                     for (const off of [-0.5, 0.5]) line(end, {
@@ -1588,21 +1680,27 @@
             });
 
             // Fixed text areas are deliberately outside the fitted geometry.
-            entries.forEach((e, i) => {
-                const y = 59 + i * 57;
+            text('MAIN DIRECTION',sidebarX,48,'#617682',9,true);
+            text('VERTICAL EDGES · VBW',sidebarX,111,'#617682',9,true);
+            text('HORIZONTAL EDGES · HBW',sidebarX,232,'#617682',9,true);
+            const legendY={main:67,upper:131,lower:180,left:252,right:301};
+            entries.forEach((e) => {
+                const y = legendY[e.key];
                 text(e.code, sidebarX+7, y, e.color, 12, true, 'center');
-                text(e.label + ' · ' + e.beam.angle.toFixed(1) + '°', sidebarX+24, y, e.color, 12, true);
+                text(e.label + ' ' + e.beam.angle.toFixed(1) + '°', sidebarX+24, y, e.color, 12, true);
                 const result = e.beam.surface === 'front' ? 'Building front' :
                     e.beam.surface === 'roof' ? 'Building roof' :
                     e.beam.surface === 'ground' ? 'Ground' :
                     e.beam.surface ? e.beam.surface.replace('side-', 'Building side: ') : 'No landing';
                 text(e.clipped ? (e.beam.hitPoint ? result + ' beyond view' : 'Continues beyond view') : result,
                     sidebarX+24, y+17, '#526976', 11);
+                if (e.segments.some((s)=>s.hidden)) text('Part hidden by building',sidebarX+24,y+30,'#617682',9);
             });
-            text('● Landing   › Continues', sidebarX, 359, '#526976', 11);
-            text('Dashed: no landing', sidebarX, 377, '#526976', 11);
-            text('L / R: horizontal edges', sidebarX, 401, '#617682', 10);
-            text('U / D: upper / lower', sidebarX, 417, '#617682', 10);
+            line({x:sidebarX,y:350},{x:W-24,y:350},'#d7e1e1');
+            text('● Landing   ○ Hidden landing', sidebarX, 369, '#526976', 10);
+            line({x:sidebarX,y:384},{x:sidebarX+21,y:384},'#617682',1.3,[4,4]);
+            text('Hidden behind building',sidebarX+28,388,'#526976',10);
+            text('› Continues to arrow / view limit',sidebarX,407,'#526976',10);
 
             const axisA = project(world(forward*0.12, -lateral*0.8, 0));
             const axisB = project(world(forward*0.32, -lateral*0.8, 0));

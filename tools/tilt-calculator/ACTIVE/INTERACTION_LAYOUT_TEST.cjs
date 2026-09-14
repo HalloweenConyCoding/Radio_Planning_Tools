@@ -27,6 +27,7 @@ class Element {
     this.innerHTML = '';
     this.textContent = '';
     this.style = {};
+    this.dataset = {};
     this.listeners = {};
     this.classList = { add() {}, remove() {}, toggle() {} };
   }
@@ -46,6 +47,7 @@ function canvasElement() {
     clearRect() {},
     setLineDash() {},
     beginPath() {},
+    closePath() {},
     moveTo() {},
     lineTo() {},
     stroke() {},
@@ -65,7 +67,7 @@ function canvasElement() {
 
 const defaults = {
   ha: '33', mtilt: '2', etilt: '3', vbw: '6.5', hbw: '66',
-  bdistance: '', bheight: '50', bdepth: '30'
+  bdistance: '', bheight: '50', bdepth: '30', bwidth: '30'
 };
 const fields = Object.fromEntries(Object.entries(defaults).map(([id, value]) => [id, new Element(value)]));
 fields.results = new Element();

@@ -25,11 +25,11 @@ function makeCanvas() {
   const context = {
     calls,
     clearRect(...args) { calls.push(['clearRect', ...args]); },
-    setLineDash(...args) { calls.push(['setLineDash', ...args]); },
+    setLineDash(...args) { context.dash = args[0].slice(); calls.push(['setLineDash', ...args]); },
     beginPath(...args) { calls.push(['beginPath', ...args]); },
     moveTo(...args) { calls.push(['moveTo', ...args]); },
     lineTo(...args) { calls.push(['lineTo', ...args]); },
-    stroke(...args) { calls.push(['stroke', context.strokeStyle, context.lineWidth, ...args]); },
+    stroke(...args) { calls.push(['stroke', context.strokeStyle, context.lineWidth, context.dash || [], ...args]); },
     fillRect(...args) { calls.push(['fillRect', ...args]); },
     strokeRect(...args) { calls.push(['strokeRect', ...args]); },
     arc(...args) { calls.push(['arc', ...args]); },
@@ -280,9 +280,9 @@ function testHorizontalEdgesUseBuildingWidth() {
   assert.match(textOf(blocked), /Right horizontal edge/);
   const labels = canvasText(blocked);
   assert.ok(labels.some((label) => label.includes('W=20m')), '3D canvas omitted building width label');
-  assert.ok(labels.some((label) => label.includes('Left -3dB')), '3D canvas omitted left edge label');
-  assert.ok(labels.some((label) => label.includes('Main ·')), '3D canvas omitted main beam label');
-  assert.ok(labels.some((label) => label.includes('Right -3dB')), '3D canvas omitted right edge label');
+  assert.ok(labels.some((label) => /^Left -?\d+\.\d°$/.test(label)), '3D canvas omitted left edge label');
+  assert.ok(labels.some((label) => /^Main -?\d+\.\d°$/.test(label)), '3D canvas omitted main beam label');
+  assert.ok(labels.some((label) => /^Right -?\d+\.\d°$/.test(label)), '3D canvas omitted right edge label');
 
   const tooWide = run({
     ha: 30, mtilt: 30, etilt: 0, hbw: 60,
@@ -338,11 +338,11 @@ function testCanvasViewFitAndReadableNoBuilding() {
   const labels = canvasText(result);
   assert.ok(labels.some((label) => label.includes('REAR VIEW')), 'canvas omitted rear-view orientation');
   assert.ok(labels.some((label) => label.includes('FORWARD')), 'canvas omitted forward direction');
-  assert.ok(labels.some((label) => label.includes('Upper ·')), 'canvas omitted upper beam legend item');
-  assert.ok(labels.some((label) => label.includes('Left -3dB')), 'canvas omitted left legend item');
-  assert.ok(labels.some((label) => label.includes('Main ·')), 'canvas omitted main legend item');
-  assert.ok(labels.some((label) => label.includes('Right -3dB')), 'canvas omitted right legend item');
-  assert.ok(labels.some((label) => label.includes('Lower ·')), 'canvas omitted lower beam legend item');
+  for (const label of ['Upper','Left','Main','Right','Lower']) {
+    assert.ok(labels.some((text)=>new RegExp('^'+label+' -?\\d+\\.\\d°$').test(text)),
+      `canvas omitted consistently formatted ${label} label`);
+  }
+  assert.ok(labels.every((label)=>!label.includes('-3dB')), 'canvas legend should omit -3dB');
 
   const nearlyLevel = run({
     ha: 30, mtilt: 0.0001, etilt: 0, vbw: 6.5, hbw: 66, bdistance: ''
@@ -376,13 +376,15 @@ function testCanvasDrawsFiveBeamPaths() {
     bdistance: 100, bheight: 80, bdepth: 30, bwidth: 40
   });
   const labels = canvasText(result);
-  for (const label of ['Upper ·', 'Left -3dB', 'Main ·', 'Right -3dB', 'Lower ·']) {
-    assert.ok(labels.some((text) => text.includes(label)), `five-beam canvas omitted ${label}`);
+  for (const label of ['Upper ', 'Left ', 'Main ', 'Right ', 'Lower ']) {
+    assert.ok(labels.some((text) => text.startsWith(label)), `five-beam canvas omitted ${label}`);
   }
   const beamPathStrokes = result.canvas.context.calls.filter((call) =>
-    call[0] === 'stroke' && (call[2] === 2.2 || call[2] === 2.8)
+    call[0] === 'stroke' && (call[2] === 1.7 || call[2] === 3 || call[2] === 1.3) &&
+    ['#1565c0','#7655a3','#b71c1c','#087f86','#1b6b32'].includes(call[1])
   );
-  assert.equal(beamPathStrokes.length, 5, 'canvas did not draw exactly five beam paths');
+  assert.equal(new Set(beamPathStrokes.map((call)=>call[1])).size, 5,
+    'canvas must retain all five beam paths even when paths split at occlusion boundaries');
   assertFiniteCanvas(result, 'five-beam scene');
   assertCanvasInsideViewport(result, 'five-beam scene');
 
@@ -394,6 +396,77 @@ function testCanvasDrawsFiveBeamPaths() {
   assert.ok(beam(distant,'main').hitPoint.x > 100000, 'display clipping changed the physical result');
   assert.equal(distant.canvas.context.calls.filter((call)=>call[0]==='arc').length, 0,
     'clipped hits and non-landing rays must show continuation arrows, not landing dots');
+}
+
+function testBuildingOcclusion() {
+  const result=run({ha:30,mtilt:10,etilt:0,vbw:20,hbw:30,bdistance:100,bheight:50,bwidth:30,bdepth:30});
+  const building=result.drawArgs[2];
+  const origin={x:0,y:0,z:30};
+  const snapshot=JSON.stringify(result.drawArgs);
+  const split=(end,b=building,start=origin)=>result.context.beamVisibilitySegments(start,end,b);
+  const isHidden=(segments,t)=>segments.some((s)=>s.hidden && s.t0<t && s.t1>t);
+  const left=horizontalBeam(result,'left'), right=horizontalBeam(result,'right');
+  assert.equal(left.surface,'ground');
+  assert.equal(right.surface,'ground');
+  assert.ok(split(left.hitPoint).some((s)=>s.hidden), 'far-side left edge must disappear behind the building');
+  assert.ok(split(right.hitPoint).every((s)=>!s.hidden), 'near-side right edge must stay visible');
+  const through=split({x:300,y:-90,z:0});
+  assert.equal(through.length,3,'left ray should enter and exit the building silhouette');
+  assert.equal(through[0].hidden,false);
+  assert.equal(through[1].hidden,true);
+  assert.equal(through[2].hidden,false);
+  assert.ok(split({x:100,y:0,z:30}).every((s)=>!s.hidden), 'front landing is not behind its own face');
+  assert.ok(split({x:150,y:0,z:200}).every((s)=>!s.hidden), 'ray above roof stays visible');
+  assert.ok(split({x:300,y:-90,z:0},null).every((s)=>!s.hidden), 'no building means no occlusion');
+
+  // Independent oracle: from each beam point, cast toward the observer and
+  // intersect the world-space box with slab tests. Tests both overlap and depth.
+  const camera={x:-Math.SQRT1_2*Math.cos(28*Math.PI/180),
+    y:Math.SQRT1_2*Math.cos(28*Math.PI/180),z:Math.sin(28*Math.PI/180)};
+  const oracle=(p)=>{
+    let lo=0,hi=Infinity;
+    for(const [axis,min,max] of [['x',100,130],['y',-15,15],['z',0,50]]) {
+      const a=(min-p[axis])/camera[axis], b=(max-p[axis])/camera[axis];
+      lo=Math.max(lo,Math.min(a,b)); hi=Math.min(hi,Math.max(a,b));
+    }
+    return hi>Math.max(lo,1e-8);
+  };
+  for(const end of [{x:300,y:-90,z:0},{x:150,y:60,z:0},{x:220,y:0,z:110},
+    {x:120,y:-60,z:30},{x:60,y:20,z:40},{x:200,y:-10,z:0}]) {
+    const segments=split(end);
+    assert.equal(segments[0].t0,0);
+    assert.equal(segments.at(-1).t1,1);
+    for(let i=0;i<segments.length;i++) {
+      assert.ok(segments[i].t1>segments[i].t0);
+      if(i) assertNear(segments[i-1].t1,segments[i].t0,1e-12,'continuous visibility split');
+    }
+    for(let i=0;i<101;i++) {
+      const t=(i+0.37)/101;
+      const p={x:end.x*t,y:end.y*t,z:30+(end.z-30)*t};
+      assert.equal(isHidden(segments,t),oracle(p),`occlusion differs from sight ray at ${JSON.stringify(p)}`);
+    }
+  }
+  for(const scale of [1e-4,10000]) {
+    const scaledBuilding=Object.fromEntries(Object.entries(building).map(([k,v])=>[k,typeof v==='number'?v*scale:v]));
+    const scaled=split({x:300*scale,y:-90*scale,z:0},scaledBuilding,{x:0,y:0,z:30*scale});
+    assert.equal(scaled.length,through.length);
+    scaled.forEach((s,i)=>{
+      assertNear(s.t0,through[i].t0,1e-8,'scale-invariant hidden start');
+      assertNear(s.t1,through[i].t1,1e-8,'scale-invariant hidden end');
+    });
+  }
+  assert.equal(JSON.stringify(result.drawArgs),snapshot,'occlusion changed physical calculation results');
+  const labels=canvasText(result);
+  assert.ok(labels.includes('REAR VIEW · 45° TURN'));
+  assert.ok(labels.includes('Hidden behind building'));
+  assert.ok(!labels.includes('Dashed: no landing'),'dashes must have one meaning');
+  const leftStrokes=result.canvas.context.calls.filter((c)=>c[0]==='stroke' && c[1]==='#7655a3');
+  const rightStrokes=result.canvas.context.calls.filter((c)=>c[0]==='stroke' && c[1]==='#087f86');
+  assert.ok(leftStrokes.some((c)=>c[3].length===2),'renderer omitted hidden left dash section');
+  assert.ok(leftStrokes.some((c)=>c[3].length===0),'renderer dashed the entire left ray');
+  assert.ok(rightStrokes.every((c)=>c[3].length===0),'renderer hid the near-side right ray');
+  assertFiniteCanvas(result,'occluded beam scene');
+  assertCanvasInsideViewport(result,'occluded beam scene');
 }
 
 function testSiteTypeScalingAdapters() {
@@ -530,6 +603,7 @@ const tests = [
   testCanvasViewFitAndReadableNoBuilding,
   testCanvasViewFitWithBuilding,
   testCanvasDrawsFiveBeamPaths,
+  testBuildingOcclusion,
   testSiteTypeScalingAdapters,
   testOverflowIsInvalid,
   testDistantFrontTolerance,

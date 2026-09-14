@@ -1239,7 +1239,7 @@ h2.section-title.shiny-text[data-shiny-text] {
 
 .process-flow {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(5, 1fr);
     gap: 0;
     position: relative;
     text-align: center;

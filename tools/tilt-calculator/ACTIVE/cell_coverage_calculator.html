@@ -137,6 +137,13 @@
                 <!-- RIGHT: Visualization Panel -->
                 <div id="right-panel" class="panel vis-panel">
                     <h3 class="panel-title">Visualization</h3>
+                    <div class="beam-sketch-controls">
+                        <label class="beam-sketch-toggle" for="show-main-lobe">
+                            <input id="show-main-lobe" type="checkbox" checked aria-describedby="main-lobe-note">
+                            Show main-lobe sketch
+                        </label>
+                        <p id="main-lobe-note">Illustrative shape from HBW / VBW. Its outline is not a coverage boundary.</p>
+                    </div>
                     <div class="canvas-wrapper">
                         <div class="canvas-intro">
                             <img src="../../../images/Tilt_Calculation.png" alt="Tilt calculation reference diagram" class="canvas-intro-image">
@@ -1477,6 +1484,140 @@
             return segments;
         }
 
+        // A bounded, closed angular envelope for explanation, not an antenna
+        // pattern or coverage calculation. u=1 maps to each supplied half width.
+        // The atan mapping avoids wraparound for beam widths approaching 180°.
+        function buildMainLobeSketch(ha, tilt, hbw, vbw, length, building) {
+            if (![ha,tilt,hbw,vbw,length].every(Number.isFinite) || length<=0 ||
+                hbw<=0 || hbw>=180 || vbw<=0 || vbw>=180) return {triangles:[],ribs:[]};
+            const rows=20, columns=32, rings=[];
+            const tail=Math.exp(-Math.LN2*9);
+            for (let i=0;i<=rows;i++) {
+                const u=3*i/rows;
+                const radius=length*(Math.exp(-Math.LN2*u*u)-tail)/(1-tail);
+                const ring=[];
+                for (let j=0;j<columns;j++) {
+                    const phi=2*Math.PI*j/columns;
+                    const azimuth=Math.atan(u*Math.cos(phi)*Math.tan(toRadians(hbw/2)))*180/Math.PI;
+                    const angle=tilt+Math.atan(u*Math.sin(phi)*Math.tan(toRadians(vbw/2)))*180/Math.PI;
+                    const direction=horizontalRayDirection(angle,azimuth);
+                    let distance=Math.max(0,radius);
+                    // Stop each sketch ray at ground or the first box surface.
+                    // These display samples never enter the result/map state.
+                    if (direction.z<0) distance=Math.min(distance,ha/-direction.z);
+                    if (building && distance>0) {
+                        let near=0,far=distance;
+                        for (const [axis,min,max] of [['x',building.distance,building.end],
+                            ['y',-building.halfWidth,building.halfWidth],['z',0,building.height]]) {
+                            const source=axis==='z'?ha:0, delta=direction[axis];
+                            if (delta===0) {
+                                if(source<min || source>max) {far=-1;break;}
+                            } else {
+                                const a=(min-source)/delta,b=(max-source)/delta;
+                                near=Math.max(near,Math.min(a,b)); far=Math.min(far,Math.max(a,b));
+                            }
+                        }
+                        if (far>=near) distance=Math.min(distance,near);
+                    }
+                    const point=pointAt(distance,direction,ha);
+                    point.z=Math.max(0,point.z);
+                    if (!finitePoint3D(point)) return {triangles:[],ribs:[]};
+                    ring.push(point);
+                }
+                rings.push(ring);
+            }
+            const triangles=[],ribs=[];
+            for (let i=0;i<rows;i++) for(let j=0;j<columns;j++) {
+                const next=(j+1)%columns;
+                triangles.push([rings[i][j],rings[i+1][j],rings[i+1][next]]);
+                triangles.push([rings[i][j],rings[i+1][next],rings[i][next]]);
+            }
+            for(const j of [0,8,16,24]) ribs.push(rings.map((ring)=>ring[j]));
+            return {triangles,ribs};
+        }
+
+        function clipSketchPolygon(polygon, plane) {
+            const output=[];
+            if(!polygon.length) return output;
+            let previous=polygon[polygon.length-1], a=plane(previous);
+            for(const current of polygon) {
+                const b=plane(current);
+                if((a>=0)!==(b>=0)) {
+                    const t=a/(a-b);
+                    output.push(Object.fromEntries(Object.keys(previous)
+                        .map((key)=>[key,previous[key]+(current[key]-previous[key])*t])));
+                }
+                if(b>=0) output.push(current);
+                previous=current;a=b;
+            }
+            return output;
+        }
+
+        // Remove the intersection of convex half-spaces. This also removes
+        // triangle bridges inside the box near a sampled silhouette boundary.
+        function subtractSketchVolume(polygons, planes) {
+            const outside=[];
+            for(const polygon of polygons) {
+                let remainder=polygon;
+                for(const plane of planes) {
+                    const distances=remainder.map(plane);
+                    if(distances.every((d)=>d>=0)) continue;
+                    if(distances.every((d)=>d<=0)) { outside.push(remainder); remainder=[]; break; }
+                    const part=clipSketchPolygon(remainder,(p)=>-plane(p));
+                    if(part.length>=3) outside.push(part);
+                    remainder=clipSketchPolygon(remainder,plane);
+                    if(remainder.length<3) break;
+                }
+            }
+            return outside;
+        }
+
+        function sketchOccluders(building, unit) {
+            if(!building) return [];
+            const c=buildingCorners3D(building);
+            const result=[];
+            for(const face of [[c.fl,c.fr,c.frt,c.flt],[c.fr,c.br,c.brt,c.frt],[c.flt,c.frt,c.brt,c.blt]]) {
+                const [p,q,,r]=face.map((v)=>cameraPoint3D(v,unit));
+                const qx=q.x-p.x,qy=q.y-p.y,rx=r.x-p.x,ry=r.y-p.y;
+                const det=qx*ry-qy*rx;
+                if(Math.abs(det)<=Number.EPSILON*32*Math.max(qx*qx+qy*qy,rx*rx+ry*ry)) continue;
+                const u=(s)=>((s.x-p.x)*ry-(s.y-p.y)*rx)/det;
+                const v=(s)=>(qx*(s.y-p.y)-qy*(s.x-p.x))/det;
+                result.push([u,(s)=>1-u(s),v,(s)=>1-v(s),
+                    (s)=>s.depth-(p.depth+u(s)*(q.depth-p.depth)+v(s)*(r.depth-p.depth))-Number.EPSILON*128]);
+            }
+            return result;
+        }
+
+        function visibleSketchPolygons(triangle, building, unit, occluders) {
+            let pieces=[triangle];
+            if(building) {
+                // Strict interior keeps the sketch's surface contacts intact.
+                const eps=unit*Number.EPSILON*128;
+                pieces=subtractSketchVolume(pieces,[(p)=>p.x-building.distance-eps,(p)=>building.end-p.x-eps,
+                    (p)=>p.y+building.halfWidth-eps,(p)=>building.halfWidth-p.y-eps,
+                    (p)=>p.z-eps,(p)=>building.height-p.z-eps]);
+            }
+            pieces=pieces.map((polygon)=>polygon.map((p)=>cameraPoint3D(p,unit)));
+            for(const planes of occluders) pieces=subtractSketchVolume(pieces,planes);
+            return pieces.filter((polygon)=>{
+                const p=polygon[0];
+                let area=0,extent=0;
+                for(let i=1;i<polygon.length-1;i++) {
+                    const a=polygon[i],b=polygon[i+1];
+                    area+=(a.x-p.x)*(b.y-p.y)-(a.y-p.y)*(b.x-p.x);
+                    extent=Math.max(extent,(a.x-p.x)**2+(a.y-p.y)**2,(b.x-p.x)**2+(b.y-p.y)**2);
+                }
+                return Math.abs(area)>Number.EPSILON*64*extent;
+            });
+        }
+
+        function redrawBeamSketch() {
+            const result=tiltMapState.calculationResult;
+            if(!tiltMapState.hasValidCalculation || tiltMapState.isStale || !result?.valid) return;
+            draw(result.inputs.ha,result.beams,result.building,result.plotExtent,result.horizontalBeams,result.plotBounds);
+        }
+
         function draw(HA, beams, building, maxX, horizontalBeams = {}, plotBounds = null) {
             const canvas = document.getElementById("plot");
             if (!canvas || !canvas.getContext) return;
@@ -1531,6 +1672,12 @@
                 e.segments = beamVisibilitySegments(origin, e.end, building);
                 e.endpointHidden = e.segments[e.segments.length-1].hidden;
             });
+            const showSketch=Boolean(document.getElementById('show-main-lobe')?.checked);
+            const mainEntry=entries.find((e)=>e.key==='main');
+            const sketchLength=mainEntry?Math.hypot(mainEntry.end.x,mainEntry.end.y,mainEntry.end.z-HA)*0.95:0;
+            const sketch=showSketch && horizontalBeams.right && beams.lower && beams.upper
+                ?buildMainLobeSketch(HA,beams.main.angle,Math.abs(horizontalBeams.right.azimuth)*2,
+                    beams.lower.angle-beams.upper.angle,sketchLength,building):{triangles:[],ribs:[]};
             const points = [origin, base, ...entries.map((e) => e.end), ...(corners ? Object.values(corners) : [])];
             const forward = Math.max(1, ...points.map((p) => p.x));
             const lateral = Math.max(forward * 0.17, 1, ...points.map((p) => Math.abs(p.y)));
@@ -1598,6 +1745,35 @@
                 path([c.fr, c.br, c.brt, c.frt], '#9db3bc', '#698692');
                 path([c.fl, c.fr, c.frt, c.flt], '#c7d6dc', '#698692');
                 path([c.flt, c.frt, c.brt, c.blt], '#e2e8e6', '#698692');
+            }
+            if(sketch.triangles.length) {
+                const occluders=sketchOccluders(building,unit);
+                const cameraToScreen=(p)=>({x:frame.offsetX+(p.x-frame.minX)*frame.scale,
+                    y:frame.offsetY+(frame.maxY-p.y)*frame.scale});
+                const polygons=sketch.triangles.flatMap((triangle)=>visibleSketchPolygons(triangle,building,unit,occluders));
+                polygons.sort((a,b)=>b.reduce((sum,p)=>sum+p.depth,0)/b.length-a.reduce((sum,p)=>sum+p.depth,0)/a.length);
+                for(const polygon of polygons) {
+                    let screen=polygon.map(cameraToScreen);
+                    for(const plane of [(p)=>p.x-scene.left,(p)=>scene.right-p.x,(p)=>p.y-scene.top,(p)=>scene.bottom-p.y]) {
+                        screen=clipSketchPolygon(screen,plane);
+                    }
+                    if(screen.length<3) continue;
+                    ctx.beginPath();screen.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));
+                    ctx.closePath();ctx.fillStyle='rgba(65, 163, 149, 0.12)';ctx.fill();
+                }
+                // Four sparse curved ribs make the volume readable without a
+                // dense wire grid. Hidden ribs disappear; five rays keep dashes.
+                for(const rib of sketch.ribs) for(let i=1;i<rib.length;i++) {
+                    const a=rib[i-1],b=rib[i];
+                    for(const segment of beamVisibilitySegments(a,b,building)) {
+                        if(segment.hidden) continue;
+                        const at=(t)=>project({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,z:a.z+(b.z-a.z)*t});
+                        const p=at(segment.t0),q=at(segment.t1);
+                        if([p,q].every((s)=>s.x>=scene.left && s.x<=scene.right && s.y>=scene.top && s.y<=scene.bottom))
+                            line(p,q,'rgba(47, 125, 118, 0.40)',0.7);
+                    }
+                }
+                text('MAIN-LOBE SKETCH · ILLUSTRATIVE',scene.right,48,'#487c77',9,false,'right');
             }
             const antenna = project(origin), foot = project(base);
             const screenFace = (pts, fill) => {
@@ -1686,8 +1862,9 @@
             const legendY={main:67,upper:131,lower:180,left:252,right:301};
             entries.forEach((e) => {
                 const y = legendY[e.key];
-                text(e.code, sidebarX+7, y, e.color, 12, true, 'center');
-                text(e.label + ' ' + e.beam.angle.toFixed(1) + '°', sidebarX+24, y, e.color, 12, true);
+                // Endpoint markers retain U/M/D/L/R for chart cross-reference;
+                // the legend uses full names only to avoid repeating each code.
+                text(e.label + ' ' + e.beam.angle.toFixed(1) + '°', sidebarX+7, y, e.color, 12, true);
                 const result = e.beam.surface === 'front' ? 'Building front' :
                     e.beam.surface === 'roof' ? 'Building roof' :
                     e.beam.surface === 'ground' ? 'Ground' :
@@ -1774,6 +1951,7 @@
         });
 
         setupCalculatorInputs();
+        document.getElementById('show-main-lobe')?.addEventListener('change',redrawBeamSketch);
         setupMapPreview();
     </script>
     <script src="tilt_calculator_motion.js"></script>

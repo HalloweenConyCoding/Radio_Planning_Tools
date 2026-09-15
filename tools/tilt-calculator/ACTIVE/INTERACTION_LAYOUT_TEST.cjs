@@ -43,8 +43,9 @@ class Element {
 
 function canvasElement() {
   const element = new Element();
+  element.drawCount = 0;
   const context = {
-    clearRect() {},
+    clearRect() { element.drawCount++; },
     setLineDash() {},
     beginPath() {},
     closePath() {},
@@ -75,6 +76,8 @@ fields['calculation-status'] = new Element();
 fields['map-status'] = new Element();
 fields.plot = canvasElement();
 fields['plot-transition'] = canvasElement();
+fields['show-main-lobe'] = new Element();
+fields['show-main-lobe'].checked = true;
 fields['map-coordinates'] = new Element('13.98937472, 100.61781242');
 fields['map-azimuth'] = new Element('0');
 fields['beam-map'] = new Element();
@@ -108,11 +111,23 @@ fields.mtilt.dispatch('input');
 assert.notEqual(fields.results.innerHTML, '', 'valid calculator input should publish results immediately');
 assert.equal(alerts.length, 0, 'valid calculator input should not alert');
 
+assert.ok(fields['show-main-lobe'].listeners.change?.length,'sketch checkbox must be wired');
+const publishedResult=fields.results.innerHTML;
+const initialDrawCount=fields.plot.drawCount;
+fields['show-main-lobe'].checked=false;
+fields['show-main-lobe'].dispatch('change');
+assert.equal(fields.plot.drawCount,initialDrawCount+1,'checkbox must redraw the valid canvas');
+assert.equal(fields.results.innerHTML,publishedResult,'checkbox must retain published results');
+
 fields.ha.value = '';
 fields.ha.dispatch('input');
 assert.equal(fields.results.innerHTML, '', 'invalid input should clear old results');
 assert.notEqual(fields['calculation-status'].textContent, '', 'invalid input should show inline validation');
 assert.equal(alerts.length, 0, 'typing an invalid intermediate value should not alert');
+const invalidDrawCount=fields.plot.drawCount;
+fields['show-main-lobe'].checked=true;
+fields['show-main-lobe'].dispatch('change');
+assert.equal(fields.plot.drawCount,invalidDrawCount,'checkbox must not redraw stale results');
 
 fields.ha.value = '33';
 fields.ha.dispatch('input');

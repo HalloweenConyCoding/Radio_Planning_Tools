@@ -48,12 +48,13 @@ function makeCanvas() {
   return { width: 800, height: 500, getContext: () => context, context };
 }
 
-function run(overrides = {}, prior = '', siteType = 'Macro') {
+function run(overrides = {}, prior = '', siteType = 'Macro', showSketch = false) {
   const values = { ...base, ...overrides };
   const fields = Object.fromEntries(Object.entries(values).map(([key, value]) => [key, { value: String(value) }]));
   fields.results = { innerHTML: prior };
   fields['calculation-status'] = { textContent: '', dataset: {} };
   fields.plot = makeCanvas();
+  fields['show-main-lobe'] = {checked:showSketch,addEventListener() {}};
   const alerts = [];
   const document = {
     getElementById(id) { return fields[id]; },
@@ -469,6 +470,103 @@ function testBuildingOcclusion() {
   assertCanvasInsideViewport(result,'occluded beam scene');
 }
 
+function testMainLobeSketch() {
+  const inputs={ha:30,mtilt:10,etilt:0,vbw:20,hbw:30,bdistance:100,bheight:50,bwidth:30,bdepth:30};
+  const off=run(inputs),on=run(inputs,'','Macro',true);
+  assert.equal(JSON.stringify(on.drawArgs),JSON.stringify(off.drawArgs),'sketch changed authoritative beam geometry');
+  assert.equal(textOf(on),textOf(off),'sketch changed result text');
+  assert.ok(canvasText(on).includes('MAIN-LOBE SKETCH · ILLUSTRATIVE'));
+  assert.ok(!canvasText(off).includes('MAIN-LOBE SKETCH · ILLUSTRATIVE'));
+  assertFiniteCanvas(on,'sketch enabled');
+  assertCanvasInsideViewport(on,'sketch enabled');
+  const build=on.context.buildMainLobeSketch;
+  const span=(mesh,axis)=>{
+    const coords=mesh.triangles.flat().map((p)=>p[axis]);
+    return Math.max(...coords)-Math.min(...coords);
+  };
+  const narrow=build(100,0,20,10,50,null);
+  assert.ok(span(build(100,0,60,10,50,null),'y')>span(narrow,'y'),'HBW did not widen sketch');
+  assert.ok(span(build(100,0,20,40,50,null),'z')>span(narrow,'z'),'VBW did not deepen sketch');
+  assertNear(narrow.triangles[0][0].x,50,1e-8,'main-lobe tip direction');
+  assertNear(narrow.triangles[0][0].z,100,1e-8,'main-lobe tip height');
+  const tilted=build(100,30,20,10,50,null);
+  assertNear(tilted.triangles[0][0].x,50*Math.cos(Math.PI/6),1e-8,'tilted lobe x');
+  assertNear(tilted.triangles[0][0].z,75,1e-8,'tilted lobe z');
+
+  const building=on.drawArgs[2];
+  const mesh=build(30,10,60,40,300,building);
+  const inside=(p)=>p.x>100+1e-8 && p.x<130-1e-8 && Math.abs(p.y)<15-1e-8 && p.z>1e-8 && p.z<50-1e-8;
+  for(const p of mesh.triangles.flat()) {
+    assert.ok(p.z>=0,'sketch crossed ground');
+    assert.ok(!inside(p),'sketch vertex entered building');
+  }
+  // Visibility oracle in world coordinates, independent of polygon clipping.
+  const camera={x:-Math.SQRT1_2*Math.cos(28*Math.PI/180),
+    y:Math.SQRT1_2*Math.cos(28*Math.PI/180),z:Math.sin(28*Math.PI/180)};
+  const hidden=(p)=>{
+    let lo=0,hi=Infinity;
+    for(const [axis,min,max] of [['x',100,130],['y',-15,15],['z',0,50]]) {
+      const a=(min-p[axis])/camera[axis],b=(max-p[axis])/camera[axis];
+      lo=Math.max(lo,Math.min(a,b));hi=Math.min(hi,Math.max(a,b));
+    }
+    return hi>Math.max(lo,1e-7)+1e-7;
+  };
+  const unit=300,occluders=on.context.sketchOccluders(building,unit);
+  let checked=0;
+  for(const tri of mesh.triangles) {
+    for(const polygon of on.context.visibleSketchPolygons(tri,building,unit,occluders)) {
+      const c=polygon.reduce((p,q)=>({x:p.x+q.x/polygon.length,y:p.y+q.y/polygon.length,
+        depth:p.depth+q.depth/polygon.length}),{x:0,y:0,depth:0});
+      const forward=c.y*Math.sin(28*Math.PI/180)+c.depth*Math.cos(28*Math.PI/180);
+      const p={x:(c.x+forward)*Math.SQRT1_2*unit,y:(c.x-forward)*Math.SQRT1_2*unit,
+        z:(c.y*Math.cos(28*Math.PI/180)-c.depth*Math.sin(28*Math.PI/180))*unit};
+      assert.ok(!inside(p),'sketch triangle bridged through box interior');
+      assert.ok(!hidden(p),`hidden sketch surface painted over building: ${JSON.stringify({p,polygon})}`);
+      checked++;
+    }
+  }
+  assert.ok(checked>100,'visibility test did not exercise rendered mesh');
+  for(const overrides of [
+    {mtilt:-90,vbw:1,hbw:1,bdistance:''},
+    {mtilt:90,vbw:179.9,hbw:179.9,bdistance:''},
+    {mtilt:95,vbw:30,hbw:60,bdistance:''},
+    {ha:'3e-306',mtilt:-88,vbw:1,hbw:60,bdistance:''},
+    {mtilt:0.0001,vbw:6.5,hbw:66,bdistance:''},
+    {ha:30,mtilt:30,vbw:10,hbw:60,bdistance:10,bheight:20}
+  ]) {
+    const result=run({...inputs,...overrides},'','Macro',true);
+    assert.ok(result.drawArgs,'valid extreme sketch input did not draw');
+    assertFiniteCanvas(result,'extreme sketch');
+    assertCanvasInsideViewport(result,'extreme sketch');
+  }
+  const snapshot=textOf(on);
+  on.fields['show-main-lobe'].checked=false;
+  on.canvas.context.calls.length=0;
+  on.context.redrawBeamSketch();
+  assert.ok(on.canvas.context.calls.length>0,'toggle did not redraw');
+  assert.ok(!canvasText(on).includes('MAIN-LOBE SKETCH · ILLUSTRATIVE'));
+  assert.equal(textOf(on),snapshot,'toggle changed results');
+  on.fields.ha.value='';on.context.calculate();
+  on.canvas.context.calls.length=0;
+  on.fields['show-main-lobe'].checked=true;on.context.redrawBeamSketch();
+  assert.equal(on.canvas.context.calls.length,0,'toggle resurrected stale drawing after invalid input');
+}
+
+function testLegendDoesNotRepeatEndpointCodes() {
+  const result=run({ha:30,mtilt:10,etilt:0,vbw:20,hbw:30,bdistance:100,bheight:50,bwidth:30,bdepth:30});
+  const labels=result.canvas.context.calls.filter((call)=>call[0]==='fillText');
+  const rows={main:67,upper:131,lower:180,left:252,right:301};
+  const names={main:'Main ',upper:'Upper ',lower:'Lower ',left:'Left ',right:'Right '};
+  const codes={main:'M',upper:'U',lower:'D',left:'L',right:'R'};
+  for(const [key,y] of Object.entries(rows)) {
+    assert.ok(labels.some((call)=>call[1].startsWith(names[key]) && call[3]===y),`${key} legend name is missing`);
+    assert.ok(!labels.some((call)=>call[1]===codes[key] && call[3]===y),
+      `${key} code is repeated alongside its full legend name`);
+  }
+  for(const code of ['U','M','D','L','R']) assert.ok(labels.some((call)=>call[1]===code),
+    `endpoint marker ${code} should remain for chart cross-reference`);
+}
+
 function testSiteTypeScalingAdapters() {
   const macro = run({}, '', 'Macro');
   const small = run({}, '', 'Small');
@@ -604,6 +702,8 @@ const tests = [
   testCanvasViewFitWithBuilding,
   testCanvasDrawsFiveBeamPaths,
   testBuildingOcclusion,
+  testMainLobeSketch,
+  testLegendDoesNotRepeatEndpointCodes,
   testSiteTypeScalingAdapters,
   testOverflowIsInvalid,
   testDistantFrontTolerance,

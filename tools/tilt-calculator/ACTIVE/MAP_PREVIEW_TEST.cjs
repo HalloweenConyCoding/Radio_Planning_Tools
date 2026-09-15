@@ -10,7 +10,7 @@ const source = [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)]
   .find((script) => script.includes('function calculate()'));
 
 const document = {
-  getElementById() { return { value: '', innerHTML: '' }; },
+  getElementById() { return { value: '', innerHTML: '', addEventListener() {} }; },
   querySelector() { return { value: 'Macro' }; },
   querySelectorAll() { return []; }
 };

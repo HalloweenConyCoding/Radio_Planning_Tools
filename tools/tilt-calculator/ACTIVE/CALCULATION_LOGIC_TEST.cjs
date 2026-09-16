@@ -500,6 +500,66 @@ function testMainLobeSketch() {
     assert.ok(p.z>=0,'sketch crossed ground');
     assert.ok(!inside(p),'sketch vertex entered building');
   }
+  const hitScenario=run({ha:100,mtilt:30,etilt:0,vbw:10,hbw:60,bdistance:50,bheight:80,bwidth:30,bdepth:30},'','Macro',true);
+  const hitBuilding=hitScenario.drawArgs[2];
+  const hitBeam=hitScenario.drawArgs[1].main;
+  assert.equal(hitBeam.surface,'front');
+  const impactMesh=build(100,hitBeam.angle,60,10,Math.hypot(hitBeam.hitPoint.x,hitBeam.hitPoint.y-100)*1.04,hitBuilding);
+  const impactTip=impactMesh.triangles[0][0];
+  assertNear(impactTip.x,hitBeam.hitPoint.x,1e-8,'main lobe reaches building impact x');
+  assertNear(impactTip.z,hitBeam.hitPoint.y,1e-8,'main lobe reaches building impact height');
+  assert.ok(impactTip.x>=hitBuilding.distance-1e-8,'main lobe stopped before building face');
+  const lowerTiltCase=run({ha:100,mtilt:33,etilt:0,vbw:30,hbw:30,bdistance:50,bheight:50,bwidth:30,bdepth:30},'','Small',true);
+  const lowerTiltMain=lowerTiltCase.drawArgs[1].main;
+  const lowerTiltLength=lowerTiltCase.context.mainLobeSketchLength({
+    beam:lowerTiltMain,
+    end:{x:lowerTiltMain.hitPoint.x,y:0,z:lowerTiltMain.hitPoint.y}
+  },130,100);
+  assert.ok(lowerTiltLength>=123.5,
+    'roof hit truncated the lobe before free-space continuation');
+  const beyondViewLength=lowerTiltCase.context.mainLobeSketchLength({
+    beam:lowerTiltMain,
+    clipped:true,
+    end:{x:130,y:0,z:100}
+  },130,100);
+  assertNear(beyondViewLength,123.5,1e-8,
+    'physical hit beyond view changed the lobe display length');
+  const lowerTiltSketch=lowerTiltCase.context.buildMainLobeSketch(
+    100,lowerTiltMain.angle,30,30,lowerTiltLength,lowerTiltCase.drawArgs[2]
+  );
+  const maxLobeX=Math.max(...lowerTiltSketch.triangles.flat().map((point)=>point.x));
+  const footprint=lowerTiltCase.context.groundFootprintExtent([
+    {x:0,y:0,z:100},...Object.values(lowerTiltCase.drawArgs[1]).map((beam)=>
+      beam.hitPoint ? {x:beam.hitPoint.x,y:0,z:beam.hitPoint.y} : {x:0,y:0,z:100})
+  ],lowerTiltSketch);
+  assert.ok(maxLobeX>lowerTiltCase.drawArgs[2].end,
+    'regression setup did not produce a lobe continuation beyond the building');
+  assert.ok(footprint.forward>=maxLobeX,
+    'ground footprint stops before the displayed lobe reaches its horizon');
+  for(const [distance,length] of [[40,160],[50,100]]) {
+    const roofCase=run({ha:100,mtilt:35,etilt:0,vbw:30,hbw:30,bdistance:distance,bheight:50,bwidth:30,bdepth:30},'','Macro',true);
+    const roofBuilding=roofCase.drawArgs[2];
+    const roofMesh=roofCase.context.buildMainLobeSketch(100,35,30,30,length,roofBuilding);
+    const roofPoints=roofMesh.contacts?.filter((contact)=>contact.surface==='roof')
+      .flatMap((contact)=>contact.points) || [];
+    assert.ok(roofPoints.length>=3,`roof lobe contact missing at building distance ${distance}`);
+    assert.ok(roofPoints.every((point)=>Math.abs(point.z-roofBuilding.height)<=1e-8),
+      `roof lobe contact is not flat at building distance ${distance}`);
+    assert.ok(Math.max(...roofPoints.map((point)=>point.x))-Math.min(...roofPoints.map((point)=>point.x))>1e-6,
+      `roof lobe contact has no surface extent at building distance ${distance}`);
+    assert.ok(roofCase.canvas.context.calls.some((call)=>call[0]==='stroke' &&
+      call[1]==='rgba(47, 125, 118, 0.72)'),
+      `roof lobe contact overlay missing at building distance ${distance}`);
+    const triangleSurfaces=roofMesh.triangleSurfaces || [];
+    assert.equal(triangleSurfaces.length,roofMesh.triangles.length,
+      `lobe triangle surface metadata missing at building distance ${distance}`);
+    assert.ok(triangleSurfaces.every((surfaces)=>{
+      const hitSurfaces=surfaces.filter(Boolean);
+      return hitSurfaces.length===0 || (hitSurfaces.length===3 && new Set(hitSurfaces).size===1);
+    }),`lobe bridges a hit surface to a continuation at building distance ${distance}`);
+    assert.ok(triangleSurfaces.some((surfaces)=>surfaces.every((surface)=>!surface)),
+      `lobe lost its continuation beyond the building at distance ${distance}`);
+  }
   // Visibility oracle in world coordinates, independent of polygon clipping.
   const camera={x:-Math.SQRT1_2*Math.cos(28*Math.PI/180),
     y:Math.SQRT1_2*Math.cos(28*Math.PI/180),z:Math.sin(28*Math.PI/180)};

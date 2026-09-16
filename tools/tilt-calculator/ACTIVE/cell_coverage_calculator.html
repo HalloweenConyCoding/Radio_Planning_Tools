@@ -1489,19 +1489,24 @@
         // The atan mapping avoids wraparound for beam widths approaching 180°.
         function buildMainLobeSketch(ha, tilt, hbw, vbw, length, building) {
             if (![ha,tilt,hbw,vbw,length].every(Number.isFinite) || length<=0 ||
-                hbw<=0 || hbw>=180 || vbw<=0 || vbw>=180) return {triangles:[],ribs:[]};
+                hbw<=0 || hbw>=180 || vbw<=0 || vbw>=180)
+                return {triangles:[],ribs:[],contacts:[],triangleSurfaces:[]};
             const rows=20, columns=32, rings=[];
+            const surfaceRings=[];
+            const contactPoints=Object.fromEntries(['ground','front','side-right','side-left','roof']
+                .map((surface)=>[surface,[]]));
             const tail=Math.exp(-Math.LN2*9);
             for (let i=0;i<=rows;i++) {
                 const u=3*i/rows;
                 const radius=length*(Math.exp(-Math.LN2*u*u)-tail)/(1-tail);
-                const ring=[];
+                const ring=[],surfaceRing=[];
                 for (let j=0;j<columns;j++) {
                     const phi=2*Math.PI*j/columns;
                     const azimuth=Math.atan(u*Math.cos(phi)*Math.tan(toRadians(hbw/2)))*180/Math.PI;
                     const angle=tilt+Math.atan(u*Math.sin(phi)*Math.tan(toRadians(vbw/2)))*180/Math.PI;
                     const direction=horizontalRayDirection(angle,azimuth);
                     let distance=Math.max(0,radius);
+                    let surface=null;
                     // Stop each sketch ray at ground or the first box surface.
                     // These display samples never enter the result/map state.
                     if (direction.z<0) distance=Math.min(distance,ha/-direction.z);
@@ -1517,23 +1522,119 @@
                                 near=Math.max(near,Math.min(a,b)); far=Math.min(far,Math.max(a,b));
                             }
                         }
-                        if (far>=near) distance=Math.min(distance,near);
+                        if (far>=near && near>=0) distance=Math.min(distance,near);
                     }
                     const point=pointAt(distance,direction,ha);
                     point.z=Math.max(0,point.z);
-                    if (!finitePoint3D(point)) return {triangles:[],ribs:[]};
+                    if (!finitePoint3D(point)) return {triangles:[],ribs:[],contacts:[],triangleSurfaces:[]};
+                    const scale=Math.max(1,ha,building?.height||0,building?.end||0,building?.width||0);
+                    const tolerance=scale*1e-8;
+                    const wasClamped=distance < Math.max(0,radius)-tolerance;
+                    if (wasClamped) {
+                        if (Math.abs(point.z)<=tolerance) surface='ground';
+                        if (building && Math.abs(point.x-building.distance)<=tolerance &&
+                            point.y>=-building.halfWidth-tolerance && point.y<=building.halfWidth+tolerance &&
+                            point.z>=-tolerance && point.z<=building.height+tolerance) surface='front';
+                        else if (building && Math.abs(point.y-building.halfWidth)<=tolerance &&
+                            point.x>=building.distance-tolerance && point.x<=building.end+tolerance &&
+                            point.z>=-tolerance && point.z<=building.height+tolerance) surface='side-right';
+                        else if (building && Math.abs(point.y+building.halfWidth)<=tolerance &&
+                            point.x>=building.distance-tolerance && point.x<=building.end+tolerance &&
+                            point.z>=-tolerance && point.z<=building.height+tolerance) surface='side-left';
+                        else if (building && Math.abs(point.z-building.height)<=tolerance &&
+                            point.x>=building.distance-tolerance && point.x<=building.end+tolerance &&
+                            point.y>=-building.halfWidth-tolerance && point.y<=building.halfWidth+tolerance) surface='roof';
+                    }
+                    surfaceRing.push(surface);
                     ring.push(point);
                 }
                 rings.push(ring);
+                surfaceRings.push(surfaceRing);
             }
-            const triangles=[],ribs=[];
+            const triangles=[],triangleSurfaces=[],ribs=[];
+            const addTriangle=(points,surfaces)=>{
+                const hitSurfaces=surfaces.filter(Boolean);
+                if(hitSurfaces.length && (hitSurfaces.length!==3 || new Set(hitSurfaces).size!==1)) return;
+                triangles.push(points);
+                triangleSurfaces.push(surfaces);
+                const surface=hitSurfaces[0];
+                if(surface && contactPoints[surface])
+                    points.forEach((point)=>contactPoints[surface].push({point:{...point}}));
+            };
             for (let i=0;i<rows;i++) for(let j=0;j<columns;j++) {
                 const next=(j+1)%columns;
-                triangles.push([rings[i][j],rings[i+1][j],rings[i+1][next]]);
-                triangles.push([rings[i][j],rings[i+1][next],rings[i][next]]);
+                addTriangle([rings[i][j],rings[i+1][j],rings[i+1][next]],
+                    [surfaceRings[i][j],surfaceRings[i+1][j],surfaceRings[i+1][next]]);
+                addTriangle([rings[i][j],rings[i+1][next],rings[i][next]],
+                    [surfaceRings[i][j],surfaceRings[i+1][next],surfaceRings[i][next]]);
             }
-            for(const j of [0,8,16,24]) ribs.push(rings.map((ring)=>ring[j]));
-            return {triangles,ribs};
+            for(const j of [0,8,16,24]) ribs.push({points:rings.map((ring)=>ring[j]),
+                surfaces:surfaceRings.map((ring)=>ring[j])});
+            const contacts=[];
+            const axes={ground:['x','y'],roof:['x','y'],front:['y','z'],'side-right':['x','z']};
+            const convexHull=(samples,planeAxes)=>{
+                const unique=[];
+                for(const sample of samples) {
+                    if (!unique.some((point)=>Math.abs(point[planeAxes[0]]-sample.point[planeAxes[0]])<=1e-8 &&
+                        Math.abs(point[planeAxes[1]]-sample.point[planeAxes[1]])<=1e-8)) unique.push(sample.point);
+                }
+                const projected=unique.map((point)=>({point,a:point[planeAxes[0]],b:point[planeAxes[1]]}))
+                    .sort((left,right)=>left.a-right.a || left.b-right.b);
+                if(projected.length<3) return [];
+                const cross=(o,a,b)=>(a.a-o.a)*(b.b-o.b)-(a.b-o.b)*(b.a-o.a);
+                const lower=[];
+                for(const point of projected) {
+                    while(lower.length>=2 && cross(lower[lower.length-2],lower[lower.length-1],point)<=0) lower.pop();
+                    lower.push(point);
+                }
+                const upper=[];
+                for(let i=projected.length-1;i>=0;i--) {
+                    const point=projected[i];
+                    while(upper.length>=2 && cross(upper[upper.length-2],upper[upper.length-1],point)<=0) upper.pop();
+                    upper.push(point);
+                }
+                return lower.slice(0,-1).concat(upper.slice(0,-1)).map((entry)=>entry.point);
+            };
+            for(const surface of ['ground','front','side-right','roof']) {
+                const points=convexHull(contactPoints[surface],axes[surface]);
+                if(points.length>=3) contacts.push({surface,points});
+            }
+            return {triangles,ribs,contacts,triangleSurfaces};
+        }
+
+        function mainLobeSketchLength(mainEntry, viewLimit, antennaHeight) {
+            if (!mainEntry || !Number.isFinite(viewLimit) || viewLimit <= 0 ||
+                !Number.isFinite(antennaHeight)) return 0;
+            const hitPoint=mainEntry.beam?.hitPoint;
+            const displayTarget=mainEntry.end;
+            if (!finitePoint3D(displayTarget)) return 0;
+            const displayLength=Math.hypot(
+                displayTarget.x,displayTarget.y,displayTarget.z-antennaHeight
+            );
+            if (!Number.isFinite(displayLength) || displayLength <= 0) return 0;
+            let physicalLength=0;
+            if (hitPoint && !mainEntry.clipped) {
+                const hitTarget={x:hitPoint.x,y:0,z:hitPoint.y};
+                const hitLength=Math.hypot(
+                    hitTarget.x,hitTarget.y,hitTarget.z-antennaHeight
+                );
+                if (Number.isFinite(hitLength) && hitLength > 0) physicalLength=hitLength*1.04;
+            }
+            // Use the visible display ray as the baseline, with a stable view
+            // floor. A building hit may clamp individual samples to a roof or
+            // face, but it must not shorten the free-space portion of the lobe.
+            // Do not use a physical hit beyond the view limit as the envelope
+            // length: that would make a no-visible-hit case disproportionately
+            // large and cause an abrupt size change at the next tilt.
+            return Math.max(displayLength*0.95,physicalLength,viewLimit*0.95);
+        }
+
+        function groundFootprintExtent(points, sketch) {
+            const shownPoints=[...points,...(sketch?.triangles || []).flat()];
+            const finitePoints=shownPoints.filter(finitePoint3D);
+            const forward=Math.max(1,...finitePoints.map((point)=>point.x));
+            const lateral=Math.max(forward*0.17,1,...finitePoints.map((point)=>Math.abs(point.y)));
+            return {forward,lateral};
         }
 
         function clipSketchPolygon(polygon, plane) {
@@ -1674,13 +1775,16 @@
             });
             const showSketch=Boolean(document.getElementById('show-main-lobe')?.checked);
             const mainEntry=entries.find((e)=>e.key==='main');
-            const sketchLength=mainEntry?Math.hypot(mainEntry.end.x,mainEntry.end.y,mainEntry.end.z-HA)*0.95:0;
+            const sketchLength=mainLobeSketchLength(mainEntry,viewLimit,HA);
             const sketch=showSketch && horizontalBeams.right && beams.lower && beams.upper
                 ?buildMainLobeSketch(HA,beams.main.angle,Math.abs(horizontalBeams.right.azimuth)*2,
                     beams.lower.angle-beams.upper.angle,sketchLength,building):{triangles:[],ribs:[]};
-            const points = [origin, base, ...entries.map((e) => e.end), ...(corners ? Object.values(corners) : [])];
-            const forward = Math.max(1, ...points.map((p) => p.x));
-            const lateral = Math.max(forward * 0.17, 1, ...points.map((p) => Math.abs(p.y)));
+            // The ground must support the complete displayed lobe, including
+            // free-space continuation beyond a building hit. Otherwise the
+            // lobe can visibly reach blank space beyond the ground footprint.
+            const points = [origin, base, ...entries.map((e) => e.end),
+                ...(corners ? Object.values(corners) : [])];
+            const {forward,lateral}=groundFootprintExtent(points,sketch);
             const ground = [world(0, -lateral, 0), world(forward, -lateral, 0),
                 world(forward, lateral, 0), world(0, lateral, 0)];
             points.push(...ground);
@@ -1761,10 +1865,28 @@
                     ctx.beginPath();screen.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));
                     ctx.closePath();ctx.fillStyle='rgba(65, 163, 149, 0.12)';ctx.fill();
                 }
+                // Contact patches sit directly on the first surface reached by
+                // the lobe. They make a roof/front hit read as an impact plane,
+                // while the mesh remains the softer illustrative envelope.
+                for(const contact of sketch.contacts || []) {
+                    let screen=contact.points.map(project);
+                    for(const plane of [(p)=>p.x-scene.left,(p)=>scene.right-p.x,(p)=>p.y-scene.top,(p)=>scene.bottom-p.y]) {
+                        screen=clipSketchPolygon(screen,plane);
+                    }
+                    if(screen.length<3) continue;
+                    ctx.beginPath();screen.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));
+                    ctx.closePath();
+                    ctx.fillStyle='rgba(65, 163, 149, 0.20)';ctx.fill();
+                    ctx.strokeStyle='rgba(47, 125, 118, 0.72)';ctx.lineWidth=1.1;ctx.stroke();
+                }
                 // Four sparse curved ribs make the volume readable without a
                 // dense wire grid. Hidden ribs disappear; five rays keep dashes.
-                for(const rib of sketch.ribs) for(let i=1;i<rib.length;i++) {
-                    const a=rib[i-1],b=rib[i];
+                for(const rib of sketch.ribs) for(let i=1;i<rib.points.length;i++) {
+                    // Do not draw a rib segment across a contact boundary.
+                    // That bridge is exactly what makes a non-hit portion look
+                    // like it penetrates the building.
+                    if(rib.surfaces && rib.surfaces[i]!==rib.surfaces[i-1]) continue;
+                    const a=rib.points[i-1],b=rib.points[i];
                     for(const segment of beamVisibilitySegments(a,b,building)) {
                         if(segment.hidden) continue;
                         const at=(t)=>project({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,z:a.z+(b.z-a.z)*t});

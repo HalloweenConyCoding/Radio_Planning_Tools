@@ -1321,3 +1321,34 @@ html.motion-reduced .wave-field-mid::before {
         flex-direction: column;
     }
 }
+
+.tilt-map-coverage-summary {
+    min-width: 205px;
+    padding: 8px 10px;
+    border: 1px solid var(--rule);
+    border-left: 3px solid var(--cobalt);
+    background: oklch(98% 0.012 88 / 0.96);
+    color: var(--ink);
+    box-shadow: 0 4px 16px oklch(16% 0.03 255 / 0.18);
+    font-family: var(--font-mono);
+    font-size: 0.62rem;
+    line-height: 1.45;
+    pointer-events: none;
+}
+.tilt-map-summary-title {
+    margin-bottom: 5px;
+    color: var(--muted);
+    font-size: 0.56rem;
+    letter-spacing: 0.08em;
+}
+.tilt-map-summary-row {
+    display: grid;
+    grid-template-columns: 3.5rem 1fr;
+    gap: 8px;
+    padding: 3px 0;
+    border-top: 1px solid var(--rule);
+}
+.tilt-map-summary-name {
+    color: var(--beam-color);
+    font-weight: 700;
+}

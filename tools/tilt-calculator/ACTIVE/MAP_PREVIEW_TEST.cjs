@@ -368,6 +368,85 @@ const cappedSummary = calls.controls[calls.controls.length - 1];
 assert.match(cappedSummary.element.innerHTML, /600000\.0 m/);
 assert.match(cappedSummary.element.innerHTML, /700000\.0 m/);
 assert.match(cappedSummary.element.innerHTML, /800000\.0 m/);
+assert.equal(calls.markers.slice(cappedLabelIndex).filter((layer) =>
+  String(layer.options.icon.html).includes('Lower:')
+).length, 1, 'coincident clipped outcomes should use one grouped endpoint label');
+assert.equal(calls.circleMarkers.length - cappedDotIndex, 1, 'all clipped beams share one open endpoint marker');
+
+const allNoContactResult = {
+  inputs: { hbw: 60 },
+  beams: {
+    lower: { status: 'no_forward_hit', surface: null, hitPoint: null },
+    main: { status: 'no_forward_hit', surface: null, hitPoint: null },
+    upper: { status: 'no_forward_hit', surface: null, hitPoint: null }
+  }
+};
+vm.runInContext(
+  'tiltMapState.hasValidCalculation = true; tiltMapState.isStale = false; ' +
+  'tiltMapState.calculatorSnapshot = calculatorInputSnapshot();',
+  context
+);
+const noContactLabelsStart = calls.markers.length;
+const noContactDotsStart = calls.circleMarkers.length;
+assert.equal(context.plotBeamPreview(allNoContactResult), true);
+const noContactLabels = calls.markers.slice(noContactLabelsStart).filter((layer) =>
+  String(layer.options.icon.html).includes('Lower:')
+);
+assert.equal(noContactLabels.length, 1, 'all no-ground outcomes at the display cap should share one label');
+for (const name of ['Lower', 'Main', 'Upper']) {
+  assert.ok(String(noContactLabels[0].options.icon.html).includes(name + ': no ground contact'));
+}
+assert.equal(calls.circleMarkers.length - noContactDotsStart, 1);
+assert.equal(calls.circleMarkers.at(-1).options.fillOpacity, 0, 'no-ground continuation uses only an open marker');
+
+const verticalResult = {
+  inputs: { hbw: 60 },
+  beams: {
+    lower: { status: 'no_forward_hit', surface: null, hitPoint: null },
+    main: { status: 'hit', surface: 'ground', hitPoint: { x: 0, y: 0 } },
+    upper: { status: 'hit', surface: 'ground', hitPoint: { x: 5.289809421, y: 0 } }
+  }
+};
+vm.runInContext(
+  'tiltMapState.hasValidCalculation = true; tiltMapState.isStale = false; ' +
+  'tiltMapState.calculatorSnapshot = calculatorInputSnapshot();',
+  context
+);
+const verticalLabelsStart = calls.markers.length;
+const verticalDotsStart = calls.circleMarkers.length;
+assert.equal(context.plotBeamPreview(verticalResult), true);
+const verticalLabels = calls.markers.slice(verticalLabelsStart).filter((layer) =>
+  String(layer.options.icon.html).includes('Main: ground contact at antenna site')
+);
+assert.equal(verticalLabels.length, 1, 'zero-distance main contact retains its outcome label');
+assert.equal(calls.circleMarkers.length - verticalDotsStart, 2,
+  'the origin contact must not add a landing dot over the antenna marker');
+
+const mixedCapResult = {
+  inputs: { hbw: 60 },
+  beams: {
+    lower: { status: 'hit', surface: 'ground', hitPoint: { x: 500000, y: 0 } },
+    main: { status: 'hit', surface: 'ground', hitPoint: { x: 600000, y: 0 } },
+    upper: { status: 'hit', surface: 'ground', hitPoint: { x: 700000, y: 0 } }
+  }
+};
+vm.runInContext(
+  'tiltMapState.hasValidCalculation = true; tiltMapState.isStale = false; ' +
+  'tiltMapState.calculatorSnapshot = calculatorInputSnapshot();',
+  context
+);
+const mixedCapLabelsStart = calls.markers.length;
+const mixedCapDotsStart = calls.circleMarkers.length;
+assert.equal(context.plotBeamPreview(mixedCapResult), true);
+const mixedCapLabels = calls.markers.slice(mixedCapLabelsStart).filter((layer) =>
+  String(layer.options.icon.html).includes('Lower: ground contact at 500000.0 m')
+);
+assert.equal(mixedCapLabels.length, 1, 'a real contact and clipped rays at C should share one readable label');
+assert.match(String(mixedCapLabels[0].options.icon.html), /Main: ground contact at 600000\.0 m; map clipped/);
+assert.match(String(mixedCapLabels[0].options.icon.html), /Upper: ground contact at 700000\.0 m; map clipped/);
+assert.equal(calls.circleMarkers.length - mixedCapDotsStart, 2,
+  'a true contact at C keeps a filled marker separate from the clipped open marker');
+assert.deepEqual(calls.circleMarkers.slice(mixedCapDotsStart).map((layer) => layer.options.fillOpacity), [1, 0]);
 vm.runInContext('invalidateMapPreview();', context);
 assert.equal(cappedSummary.removed, true, 'invalidating the map should remove the grouped beam outcome legend');
 

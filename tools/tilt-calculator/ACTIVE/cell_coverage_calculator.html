@@ -730,6 +730,7 @@
                 key: zone.key,
                 startDistance: zone.inner_m,
                 endDistance: zone.outer_m,
+                endpointDistance: zone.endpoint_m,
                 groundDistance: zone.ground_distance_m,
                 hasGroundContact: zone.has_ground_contact,
                 clipped: zone.clipped,
@@ -795,33 +796,63 @@
                 }
             });
 
-            const siteLabel = 'Antenna site at ' + mapInputs.latitude.toFixed(6) + ', ' + mapInputs.longitude.toFixed(6);
-            const siteMarker = L.marker(origin, {
-                icon: createTiltSiteIcon(mapInputs.azimuth),
-                title: siteLabel,
-                alt: siteLabel,
-                keyboard: true,
-                riseOnHover: true
-            }).bindTooltip(siteLabel, { direction: 'top', offset: [0, -18] });
-            siteMarker.addTo(nextOverlays);
-
             const extentPoints = [origin];
             const noGroundContact = [];
+            const endpointGroups = new Map();
             for (const segment of segments) {
-                const latlngs = segmentLatLngs(origin, mapInputs.azimuth, segment);
-                if (!latlngs) {
+                const lineLatLngs = segmentLatLngs(origin, mapInputs.azimuth, segment);
+                const endpointLatLngs = segmentLatLngs(origin, mapInputs.azimuth, {
+                    startDistance: segment.endpointDistance,
+                    endDistance: segment.endpointDistance
+                });
+                if (!lineLatLngs || !endpointLatLngs) {
                     setMapStatus('Beam destination could not be represented safely for this location and direction.', 'error');
                     nextOverlays.clearLayers();
                     if (typeof nextOverlays.remove === 'function') nextOverlays.remove();
                     clearMapPreviewLayers();
                     return false;
                 }
-                extentPoints.push(L.latLng(latlngs[1][0], latlngs[1][1]));
+                const endpoint = endpointLatLngs[1];
+                extentPoints.push(L.latLng(endpoint[0], endpoint[1]));
                 const beamName = segment.key.charAt(0).toUpperCase() + segment.key.slice(1);
                 if (!segment.hasGroundContact) noGroundContact.push(beamName);
+
+                let endpointLabel;
+                if (segment.hasGroundContact && segment.clipped) {
+                    endpointLabel = beamName + ': ground contact at ' + segment.groundDistance.toFixed(1) +
+                        ' m; map clipped at ' + maxDisplayRange.toFixed(1) + ' m';
+                } else if (segment.hasGroundContact) {
+                    endpointLabel = segment.endpointDistance === 0
+                        ? beamName + ': ground contact at antenna site (0.0 m)'
+                        : beamName + ': ground contact at ' + segment.groundDistance.toFixed(1) + ' m';
+                } else if (segment.surfaceDistance !== null) {
+                    endpointLabel = beamName + ': ' + segment.surface + ' contact at ' +
+                        segment.surfaceDistance.toFixed(1) + ' m; no ground contact; continuation shown dashed';
+                } else {
+                    endpointLabel = beamName + ': no ground contact; continuation shown dashed';
+                }
+
+                const endpointKey = Number(segment.endpointDistance).toFixed(6);
+                if (!endpointGroups.has(endpointKey)) {
+                    endpointGroups.set(endpointKey, {
+                        endpointDistance: segment.endpointDistance,
+                        point: endpoint,
+                        outcomes: [],
+                        hasContact: false,
+                        hasContinuation: false
+                    });
+                }
+                const endpointGroup = endpointGroups.get(endpointKey);
+                endpointGroup.outcomes.push({ key: segment.key, text: endpointLabel });
+                if (segment.hasGroundContact && !segment.clipped && segment.endpointDistance > 0) {
+                    endpointGroup.hasContact = true;
+                } else if (!segment.hasGroundContact || segment.clipped) {
+                    endpointGroup.hasContinuation = true;
+                }
+
                 if (segment.endDistance > segment.startDistance) {
                     const dashed = !segment.hasGroundContact || segment.clipped;
-                    L.polyline(latlngs, {
+                    L.polyline(lineLatLngs, {
                         color: TILT_MAP_CASING_COLOR,
                         weight: 11,
                         opacity: 0.9,
@@ -830,7 +861,7 @@
                         lineJoin: 'round',
                         interactive: false
                     }).addTo(nextOverlays);
-                    L.polyline(latlngs, {
+                    L.polyline(lineLatLngs, {
                         color: TILT_MAP_COLORS[segment.key],
                         weight: 5,
                         opacity: 0.95,
@@ -838,36 +869,45 @@
                         lineCap: 'round',
                         lineJoin: 'round'
                     }).bindTooltip(beamName + ' beam · ' + segment.label, { sticky: true }).addTo(nextOverlays);
-
-                    let endpointLabel;
-                    if (segment.hasGroundContact && segment.clipped) {
-                        endpointLabel = beamName + ': ground contact at ' + segment.groundDistance.toFixed(1) +
-                            ' m; map clipped at ' + maxDisplayRange.toFixed(1) + ' m';
-                    } else if (segment.hasGroundContact) {
-                        endpointLabel = beamName + ': ground contact at ' + segment.groundDistance.toFixed(1) + ' m';
-                    } else if (segment.surfaceDistance !== null) {
-                        endpointLabel = beamName + ': ' + segment.surface + ' contact at ' +
-                            segment.surfaceDistance.toFixed(1) + ' m; no ground contact; continuation shown dashed';
-                    } else {
-                        endpointLabel = beamName + ': no ground contact; continuation shown dashed';
-                    }
-
-                    L.circleMarker(latlngs[1], {
-                        radius: 4,
-                        color: TILT_MAP_CASING_COLOR,
-                        weight: 1.5,
-                        fillColor: TILT_MAP_COLORS[segment.key],
-                        fillOpacity: segment.hasGroundContact && !segment.clipped ? 1 : 0,
-                        dashArray: dashed ? '3 2' : null,
-                        interactive: true
-                    }).bindTooltip(endpointLabel, { sticky: true }).addTo(nextOverlays);
-                    L.marker(latlngs[1], {
-                        icon: createMapLabelIcon(endpointLabel),
-                        interactive: false,
-                        keyboard: false
-                    }).addTo(nextOverlays);
                 }
             }
+
+            for (const endpointGroup of endpointGroups.values()) {
+                if (endpointGroup.endpointDistance > 0) {
+                    const tooltip = endpointGroup.outcomes.map((outcome) => outcome.text).join('\n');
+                    const firstOutcome = endpointGroup.outcomes[0];
+                    const markerOutcomes = [];
+                    if (endpointGroup.hasContact) markerOutcomes.push({ filled: true, key: firstOutcome.key });
+                    if (endpointGroup.hasContinuation) markerOutcomes.push({ filled: false, key: firstOutcome.key });
+                    for (const markerOutcome of markerOutcomes) {
+                        L.circleMarker(endpointGroup.point, {
+                            radius: 4,
+                            color: TILT_MAP_CASING_COLOR,
+                            weight: 1.5,
+                            fillColor: TILT_MAP_COLORS[markerOutcome.key],
+                            fillOpacity: markerOutcome.filled ? 1 : 0,
+                            dashArray: markerOutcome.filled ? null : '3 2',
+                            interactive: true
+                        }).bindTooltip(tooltip, { sticky: true }).addTo(nextOverlays);
+                    }
+                }
+
+                const labelHtml = endpointGroup.outcomes.map((outcome) => outcome.text).join('<br>');
+                L.marker(endpointGroup.point, {
+                    icon: createMapLabelIcon(labelHtml),
+                    interactive: false,
+                    keyboard: false
+                }).addTo(nextOverlays);
+            }
+
+            const siteLabel = 'Antenna site at ' + mapInputs.latitude.toFixed(6) + ', ' + mapInputs.longitude.toFixed(6);
+            L.marker(origin, {
+                icon: createTiltSiteIcon(mapInputs.azimuth),
+                title: siteLabel,
+                alt: siteLabel,
+                keyboard: true,
+                riseOnHover: true
+            }).bindTooltip(siteLabel, { direction: 'top', offset: [0, -18] }).addTo(nextOverlays);
 
             if (segments.some((segment) => segment.endDistance <= segment.startDistance)) {
                 const summary = createMapCoverageSummaryControl(zones, maxDisplayRange);

@@ -6,6 +6,12 @@ Consolidated: 2026-09-11. Current status reviewed and expanded: 2026-09-15. This
 
 Calculation corrections, the staged UI redesign, the 3D horizontal-edge extension, the first-canvas presentation redesign, and an optional illustrative main-lobe sketch are implemented. Current verification is recorded in the dated entries below. This checks calculation and instrumented drawing behavior, not real RF propagation.
 
+### Latest active work — 2026-09-26: map coverage follows physical beam landings
+
+- Replaced the map preview's fixed 34% / 67% / 100% display bands with disjoint lower/main/upper annular zones bounded by each ray's actual ground landing distance. The three segments share one HBW and the renderer reuses those exact boundaries for straight beam lines, endpoint markers, and clipping/no-ground continuation.
+- Kept calculation results, building intersection/surface-hit semantics, and 3D drawing unchanged. Roof/front/side hits remain surface outcomes and do not fabricate ground landing zones. A grouped map summary retains lower/main/upper outcomes when a band's fill collapses to zero width, including clipped and no-ground continuations.
+- Verification: `node MAP_PREVIEW_TEST.cjs`, `node CALCULATION_LOGIC_TEST.cjs` (23 suites), and `node INTERACTION_LAYOUT_TEST.cjs` pass. The map-preview harness exercises the renderer adapter, actual-distance fills, shared line endpoints, invalidation cleanup, dateline behavior, clipped landings, and no-ground labels. No live browser inspection was performed for this change.
+
 ### Latest active work — 2026-09-16: main-lobe building impact correction
 
 - Browser inspection of a real building-hit case (`HA=100 m`, main tilt `30°`, `VBW=10°`, `HBW=60°`, distance `50 m`, building `80 m × 30 m × 30 m`) found that the calculation was correct but the illustrative lobe disappeared at the building. The vertical beam result stores its hit as `{x, y}`, where `y` is the world height; the renderer had treated it like a 3D `{x, y, z}` point and read a missing `z`, producing a non-finite sketch length.

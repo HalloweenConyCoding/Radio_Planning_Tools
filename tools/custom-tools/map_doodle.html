@@ -64,6 +64,12 @@
             cursor: default !important;
         }
 
+        /* Pen/eraser must own touch gestures so strokes are not cancelled by browser panning. */
+        #map.mode-pen,
+        #map.mode-eraser {
+            touch-action: none !important;
+        }
+
         /* --- 3. GLASS CONTAINERS --- */
         #lock-container,
         #draw-container,
@@ -132,6 +138,7 @@
         #btn-color {
             width: 32px;
             height: 32px;
+            padding: 0;
             border-radius: 4px;
             /* Square for CAD look */
             border: 1px solid var(--text-muted);
@@ -146,7 +153,6 @@
 
         /* ADVANCED COLOR PICKER */
         #color-picker-popup {
-            display: none;
             position: absolute;
             top: 70px;
             right: 20px;
@@ -176,20 +182,28 @@
 
         /* Left: Hue/Sat Area */
         #cp-spectrum {
-            flex: 1;
             position: relative;
+            display: block;
+            box-sizing: border-box;
+            width: 150px;
+            height: 150px;
             cursor: crosshair;
             background: white;
             /* Fallback */
             border: 1px solid #555;
+            touch-action: none;
         }
 
         /* Right: Lightness Slider */
         #cp-slider {
-            width: 25px;
             position: relative;
+            display: block;
+            box-sizing: border-box;
+            width: 25px;
+            height: 150px;
             cursor: ns-resize;
             border: 1px solid #555;
+            touch-action: none;
         }
 
         /* Inputs Area */
@@ -299,6 +313,10 @@
             background: rgba(0, 0, 0, 0.6);
         }
 
+        #coord-input.is-invalid {
+            border-color: var(--accent-danger);
+        }
+
         #go-btn {
             background: var(--accent-primary);
             color: #121212;
@@ -343,30 +361,89 @@
             box-shadow: 0 0 6px var(--accent-primary);
         }
 
+        /* DISTANCE LABELS
+           The anchor is a zero-size point at the segment midpoint. The visible label is
+           centred on it, rotated to follow the segment, then pushed to one side so it
+           sits beside the line instead of on top of it. */
+        .leaflet-marker-icon.dist-label-anchor {
+            width: 0 !important;
+            height: 0 !important;
+            background: transparent;
+            border: none;
+            overflow: visible;
+            pointer-events: none !important;
+        }
+
         .dist-label {
-            background-color: var(--bg-glass-hover);
+            position: absolute;
+            left: 0;
+            top: 0;
+            /* side: 1 = above the segment, -1 = below; push/slide are set by declutterLabels() */
+            transform: translate(-50%, -50%) rotate(var(--seg-angle, 0deg)) translateX(var(--seg-slide, 0px)) translateY(calc((-50% - 5px - var(--seg-push, 0px)) * var(--seg-side, 1)));
+            transform-origin: 50% 50%;
+            background-color: rgba(30, 30, 30, 0.82);
             color: var(--text-main);
             border: 1px solid var(--border-color);
-            padding: 4px 8px;
-            border-radius: 6px;
-            font-size: 11px;
+            padding: 1px 6px;
+            border-radius: 4px;
+            font-size: 10.5px;
             font-weight: 600;
             font-family: 'JetBrains Mono', monospace;
+            line-height: 1.4;
             white-space: nowrap;
-            /* FIX OVERFLOW */
-            min-width: 50px;
-            width: auto !important;
-            height: auto !important;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+            /* Labels never block drawing; only the eraser can target them. */
+            pointer-events: none;
+        }
+
+        #map.mode-eraser .dist-label {
             pointer-events: auto;
-            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.5);
-            line-height: normal;
+            cursor: cell;
+        }
+
+        /* Segment is too short on screen to label meaningfully at this zoom. */
+        .dist-label-anchor.is-short-segment .dist-label {
+            display: none;
         }
 
         .cool-map {
             filter: saturate(0.8) brightness(1) contrast(1.1);
+        }
+
+        /* --- 4. SMALL SCREENS --- */
+        @media (max-width: 640px) {
+            #draw-container {
+                top: 72px;
+                left: 20px;
+                right: auto;
+                flex-wrap: wrap;
+                max-width: calc(100% - 58px);
+            }
+
+            #color-picker-popup {
+                top: auto;
+                bottom: 130px;
+                left: 20px;
+                right: auto;
+            }
+
+            #search-container {
+                left: 12px;
+                right: 12px;
+            }
+
+            #coord-input {
+                width: auto;
+                flex: 1;
+                min-width: 0;
+            }
+
+            #status-bar {
+                max-width: calc(100% - 40px);
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+            }
         }
     </style>
 </head>
@@ -376,16 +453,16 @@
     <div id="status-bar">System Ready.</div>
 
     <div id="lock-container">
-        <button id="lock-button" onclick="toggleLock()"><span>🔓</span> Unlock Map</button>
+        <button type="button" id="lock-button" onclick="toggleLock()" aria-pressed="false"><span>🔓</span> Lock Map</button>
     </div>
 
     <div id="draw-container">
-        <div id="btn-color" onclick="toggleColorPicker()" title="True Color Picker"></div>
+        <button type="button" id="btn-color" onclick="toggleColorPicker()" title="True Color Picker" aria-label="Choose drawing color"></button>
 
-        <button class="tool-btn" id="btn-pen" onclick="setTool('pen')">✏️ Pen</button>
-        <button class="tool-btn" id="btn-line" onclick="setTool('polyline')">📏 Line</button>
-        <button class="tool-btn" id="btn-eraser" onclick="setTool('eraser')">🗑️ Eraser</button>
-        <button class="tool-btn" id="btn-clear" onclick="clearAll()">Clear</button>
+        <button type="button" class="tool-btn" id="btn-pen" onclick="setTool('pen')">✏️ Pen</button>
+        <button type="button" class="tool-btn" id="btn-line" onclick="setTool('polyline')">📏 Line</button>
+        <button type="button" class="tool-btn" id="btn-eraser" onclick="setTool('eraser')">🗑️ Eraser</button>
+        <button type="button" class="tool-btn" id="btn-clear" onclick="clearAll()">Clear</button>
     </div>
 
     <!-- ADVANCED TRUE COLOR PICKER -->
@@ -409,9 +486,9 @@
         </div>
         <div class="cp-inputs">
             <div class="cp-row">
-                <span class="cp-label">R:</span><input id="in-r" class="cp-input" value="0">
-                <span class="cp-label">G:</span><input id="in-g" class="cp-input" value="255">
-                <span class="cp-label">B:</span><input id="in-b" class="cp-input" value="255">
+                <span class="cp-label">R:</span><input id="in-r" class="cp-input" value="0" inputmode="numeric">
+                <span class="cp-label">G:</span><input id="in-g" class="cp-input" value="255" inputmode="numeric">
+                <span class="cp-label">B:</span><input id="in-b" class="cp-input" value="255" inputmode="numeric">
             </div>
             <div class="cp-row">
                 <span class="cp-label">#:</span><input id="in-hex" class="cp-input hex" value="#00ffff">
@@ -421,7 +498,7 @@
 
     <div id="search-container">
         <input type="text" id="coord-input" value="13.98937472, 100.61781242" placeholder="Lat, Lng">
-        <button id="go-btn" onclick="searchCoords()">Go</button>
+        <button type="button" id="go-btn" onclick="searchCoords()">Go</button>
     </div>
 
     <div id="map"></div>
@@ -440,12 +517,22 @@
 
         var drawnItems = new L.FeatureGroup().addTo(map);
         var labelItems = new L.FeatureGroup().addTo(map);
+        var searchItems = new L.FeatureGroup().addTo(map);
 
         var isManualLocked = false;
         var activeTool = null;
         var isPenDrawing = false;
         var currentFreehandLine = null;
+        var penPointerId = null;
+        var lastPenPoint = null;
         var currentColor = '#00ffff';
+        var lineRestartTimer = null;
+        var polylineDrawer = null;
+
+        // Segments shorter than this on screen hide their label until the user zooms in.
+        var LABEL_MIN_SEGMENT_PX = 14;
+        // Ignore pen samples closer than this (px) to keep freehand strokes light.
+        var PEN_MIN_STEP_PX = 2;
 
         // --- 2. ROBUST HSL COLOR PICKER ---
         var cpSpectrum = document.getElementById('cp-spectrum');
@@ -498,23 +585,37 @@
         function setupCPListeners() {
             if (setupCPListeners.initialized) return;
             setupCPListeners.initialized = true;
-            var downSpec = false;
-            cpSpectrum.onmousedown = (e) => { downSpec = true; updateFromSpectrum(e); };
-            window.addEventListener('mousemove', (e) => { if (downSpec) updateFromSpectrum(e); });
-            window.addEventListener('mouseup', () => { downSpec = false; });
 
-            var downSlide = false;
-            cpSlider.onmousedown = (e) => { downSlide = true; updateFromSlider(e); };
-            window.addEventListener('mousemove', (e) => { if (downSlide) updateFromSlider(e); });
-            window.addEventListener('mouseup', () => { downSlide = false; });
-            window.addEventListener('blur', () => { downSpec = false; downSlide = false; });
+            // Pointer events cover mouse, touch and stylus with one code path.
+            var dragTarget = null;
+            function startDrag(target, e) {
+                if (e.button !== 0) return;
+                dragTarget = target;
+                try { target.setPointerCapture(e.pointerId); } catch (err) { /* older browsers */ }
+                moveDrag(e);
+                e.preventDefault();
+            }
+            function moveDrag(e) {
+                if (dragTarget === cpSpectrum) updateFromSpectrum(e);
+                else if (dragTarget === cpSlider) updateFromSlider(e);
+            }
+            function endDrag() { dragTarget = null; }
 
-            ['in-r', 'in-g', 'in-b'].forEach(id => {
-                document.getElementById(id).oninput = updateFromRGBInputs;
-                document.getElementById(id).onchange = updateFromRGBInputs;
+            cpSpectrum.addEventListener('pointerdown', function (e) { startDrag(cpSpectrum, e); });
+            cpSlider.addEventListener('pointerdown', function (e) { startDrag(cpSlider, e); });
+            window.addEventListener('pointermove', moveDrag);
+            window.addEventListener('pointerup', endDrag);
+            window.addEventListener('pointercancel', endDrag);
+            window.addEventListener('blur', endDrag);
+
+            ['in-r', 'in-g', 'in-b'].forEach(function (id) {
+                var el = document.getElementById(id);
+                el.addEventListener('input', updateFromRGBInputs);
+                el.addEventListener('change', syncInputsToCurrentColor);
             });
-            document.getElementById('in-hex').oninput = updateFromHexInput;
-            document.getElementById('in-hex').onchange = updateFromHexInput;
+            var hexEl = document.getElementById('in-hex');
+            hexEl.addEventListener('input', updateFromHexInput);
+            hexEl.addEventListener('change', syncInputsToCurrentColor);
         }
 
         function updateFromSpectrum(e) {
@@ -540,28 +641,62 @@
             updateUIFromState();
         }
 
-        function updateFromRGBInputs() {
-            var r = parseInt(document.getElementById('in-r').value) || 0;
-            var g = parseInt(document.getElementById('in-g').value) || 0;
-            var b = parseInt(document.getElementById('in-b').value) || 0;
-            var hsl = rgbToHsl(r, g, b);
+        function clampByte(value) {
+            var n = parseInt(value, 10);
+            if (isNaN(n)) return 0;
+            return Math.max(0, Math.min(255, n));
+        }
+
+        // Accepts "#rrggbb", "rrggbb", "#rgb" or "rgb". Returns "#rrggbb" or null.
+        function normalizeHex(value) {
+            var v = String(value).trim().replace(/^#/, '');
+            if (/^[0-9a-f]{3}$/i.test(v)) v = v.split('').map(function (c) { return c + c; }).join('');
+            return /^[0-9a-f]{6}$/i.test(v) ? '#' + v.toLowerCase() : null;
+        }
+
+        function setStateFromHex(hex) {
+            var rgb = hexToRgb(hex);
+            var hsl = rgbToHsl(rgb.r, rgb.g, rgb.b);
             cpState = { h: hsl[0] * 360, s: hsl[1] * 100, l: hsl[2] * 100 };
-            updateUIFromState(true);
+        }
+
+        function updateFromRGBInputs() {
+            var hex = rgbToHex(
+                clampByte(document.getElementById('in-r').value),
+                clampByte(document.getElementById('in-g').value),
+                clampByte(document.getElementById('in-b').value)
+            );
+            setStateFromHex(hex);
+            updateUIFromState('rgb', hex);
         }
 
         function updateFromHexInput() {
-            var hex = document.getElementById('in-hex').value;
-            if (/^#[0-9A-F]{6}$/i.test(hex)) {
-                var rgb = hexToRgb(hex);
-                var hsl = rgbToHsl(rgb.r, rgb.g, rgb.b);
-                cpState = { h: hsl[0] * 360, s: hsl[1] * 100, l: hsl[2] * 100 };
-                updateUIFromState(true);
-            }
+            var hex = normalizeHex(document.getElementById('in-hex').value);
+            if (!hex) return;
+            setStateFromHex(hex);
+            updateUIFromState('hex', hex);
         }
 
-        function updateUIFromState(skipInputs) {
-            var rgb = hslToRgb(cpState.h / 360, cpState.s / 100, cpState.l / 100);
-            var hex = rgbToHex(rgb[0], rgb[1], rgb[2]);
+        // On blur/enter, rewrite every field from the colour actually in use (clamped, normalised).
+        function syncInputsToCurrentColor() {
+            var rgb = hexToRgb(currentColor);
+            document.getElementById('in-r').value = rgb.r;
+            document.getElementById('in-g').value = rgb.g;
+            document.getElementById('in-b').value = rgb.b;
+            document.getElementById('in-hex').value = currentColor;
+        }
+
+        // source: undefined (picker drag), 'rgb' or 'hex' (the field being typed is left alone).
+        // exactHex: colour typed by the user; used as-is so the HSL round trip cannot shift it.
+        function updateUIFromState(source, exactHex) {
+            var rgb;
+            if (exactHex) {
+                var e = hexToRgb(exactHex);
+                rgb = [e.r, e.g, e.b];
+            } else {
+                rgb = hslToRgb(cpState.h / 360, cpState.s / 100, cpState.l / 100);
+            }
+            var hex = exactHex || rgbToHex(rgb[0], rgb[1], rgb[2]);
 
             applyColor(hex); // APPLY COLOR HERE
 
@@ -577,10 +712,12 @@
             var sy = (100 - cpState.l) / 100 * 150;
             document.getElementById('cp-slider-cursor').style.top = sy + 'px';
 
-            if (!skipInputs) {
+            if (source !== 'rgb') {
                 document.getElementById('in-r').value = rgb[0];
                 document.getElementById('in-g').value = rgb[1];
                 document.getElementById('in-b').value = rgb[2];
+            }
+            if (source !== 'hex') {
                 document.getElementById('in-hex').value = hex;
             }
         }
@@ -599,9 +736,11 @@
             currentColor = hex;
             document.getElementById('btn-color').style.backgroundColor = hex;
 
-            // FIX: Ensure Drawing Tool Stays Active
-            if (polylineDrawer && activeTool === 'polyline') {
+            // Always keep the Line tool in sync, even when it is not armed yet,
+            // so a colour picked first is the colour the next line is drawn in.
+            if (polylineDrawer) {
                 polylineDrawer.setOptions({ shapeOptions: { color: hex, weight: 4 } });
+                if (polylineDrawer._poly) polylineDrawer._poly.setStyle({ color: hex });
             }
         }
 
@@ -656,7 +795,19 @@
         }
 
         // --- 3. EXISTING MAP LOGIC ---
-        var polylineDrawer = new L.Draw.Polyline(map, {
+
+        // In-progress vertices: same look as before, but NOT draggable. Dragging them moved the
+        // dot without moving the line, and swallowed the click used to finish the shape.
+        L.Draw.Polyline.prototype._createMarker = function (latlng) {
+            var marker = new L.Marker(latlng, {
+                icon: this.options.icon,
+                zIndexOffset: (this.options.zIndexOffset || 0) * 2
+            });
+            this._markerGroup.addLayer(marker);
+            return marker;
+        };
+
+        polylineDrawer = new L.Draw.Polyline(map, {
             shapeOptions: { color: currentColor, weight: 4 },
             metric: true, feet: false, guidelineDistance: 10,
             icon: new L.DivIcon({ iconSize: [8, 8], className: 'custom-vertex-icon' }),
@@ -669,11 +820,11 @@
 
             activeTool = toolName;
             document.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('active'));
-            if (toolName !== 'clear') document.getElementById('btn-' + (toolName === 'polyline' ? 'line' : toolName)).classList.add('active');
+            document.getElementById('btn-' + (toolName === 'polyline' ? 'line' : toolName)).classList.add('active');
 
             if (toolName === 'polyline') {
                 polylineDrawer.enable();
-                updateStatus("MEASURE");
+                updateStatus(MEASURE_HINT);
             } else if (toolName === 'pen') {
                 updateStatus("PEN");
             } else if (toolName === 'eraser') {
@@ -698,6 +849,7 @@
                 resetTools();
                 drawnItems.clearLayers();
                 labelItems.clearLayers();
+                searchItems.clearLayers();
                 updateStatus("Cleared");
             }
         }
@@ -713,100 +865,431 @@
                 enableDragging();
             }
             // Lock every navigation route, not just drag and pinch gestures.
+            // While a tool is armed, also block double-click zoom and Shift+drag box zoom,
+            // which otherwise fire on top of a pen stroke or line click.
             ['scrollWheelZoom', 'boxZoom', 'keyboard', 'doubleClickZoom'].forEach(function (name) {
                 var handler = map[name];
                 if (!handler) return;
-                var blocked = isManualLocked || (name === 'doubleClickZoom' && activeTool !== null);
+                var toolConflict = (name === 'doubleClickZoom' || name === 'boxZoom') && activeTool !== null;
+                var blocked = isManualLocked || toolConflict;
                 handler[blocked ? 'disable' : 'enable']();
             });
         }
         function disableDragging() { map.dragging.disable(); map.touchZoom.disable(); }
         function enableDragging() { map.dragging.enable(); map.touchZoom.enable(); }
 
-        // MOUSE EVENTS
-        var lineRestartTimer = null;
+        // --- PEN (pointer events: mouse, touch and stylus) ---
+        var mapContainer = map.getContainer();
+
         function finishPenStroke() {
+            var pointerId = penPointerId;
+            // A tap without movement leaves a one-point polyline that is invisible and cannot be erased.
+            if (currentFreehandLine && currentFreehandLine.getLatLngs().length < 2) {
+                drawnItems.removeLayer(currentFreehandLine);
+            }
             isPenDrawing = false;
             currentFreehandLine = null;
+            penPointerId = null;
+            lastPenPoint = null;
+            if (pointerId !== null && mapContainer.hasPointerCapture && mapContainer.hasPointerCapture(pointerId)) {
+                mapContainer.releasePointerCapture(pointerId);
+            }
         }
-        window.addEventListener('mouseup', finishPenStroke);
-        window.addEventListener('blur', finishPenStroke);
-        map.on('mousedown', function (e) {
-            if (activeTool !== 'pen' || (e.originalEvent && e.originalEvent.button !== 0)) return;
-            isPenDrawing = true;
-            currentFreehandLine = L.polyline([e.latlng], { color: currentColor, weight: 4 }).addTo(drawnItems);
-            attachEraserEvents(currentFreehandLine);
-        });
-        map.on('mousemove', function (e) {
-            if (activeTool === 'pen' && isPenDrawing && currentFreehandLine) currentFreehandLine.addLatLng(e.latlng);
-        });
-        map.on('mouseup', finishPenStroke);
 
+        mapContainer.addEventListener('pointerdown', function (e) {
+            if (activeTool !== 'pen' || e.button !== 0 || isPenDrawing) return;
+            isPenDrawing = true;
+            penPointerId = e.pointerId;
+            try { mapContainer.setPointerCapture(e.pointerId); } catch (err) { /* older browsers */ }
+            lastPenPoint = map.mouseEventToContainerPoint(e);
+            currentFreehandLine = L.polyline([map.containerPointToLatLng(lastPenPoint)], {
+                color: currentColor, weight: 4, lineCap: 'round', lineJoin: 'round'
+            }).addTo(drawnItems);
+            attachEraserEvents(currentFreehandLine);
+            e.preventDefault();
+        });
+        mapContainer.addEventListener('pointermove', function (e) {
+            if (!isPenDrawing || e.pointerId !== penPointerId || !currentFreehandLine) return;
+            var pt = map.mouseEventToContainerPoint(e);
+            if (lastPenPoint && pt.distanceTo(lastPenPoint) < PEN_MIN_STEP_PX) return;
+            lastPenPoint = pt;
+            currentFreehandLine.addLatLng(map.containerPointToLatLng(pt));
+        });
+        ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(function (type) {
+            mapContainer.addEventListener(type, function (e) {
+                if (e.pointerId === penPointerId) finishPenStroke();
+            });
+        });
+        window.addEventListener('blur', finishPenStroke);
+
+        // --- LINE / MEASURE ---
         map.on(L.Draw.Event.CREATED, function (e) {
             var layer = e.layer;
             drawnItems.addLayer(layer);
             layer.attachedLabels = [];
-            if (e.layerType === 'polyline') {
-                var latlngs = layer.getLatLngs();
-                for (var i = 0; i < latlngs.length - 1; i++) {
-                    var p1 = latlngs[i], p2 = latlngs[i + 1];
-                    var dist = map.distance(p1, p2);
-                    var mid = [(p1.lat + p2.lat) / 2, (p1.lng + p2.lng) / 2];
-                    var icon = L.divIcon({ className: 'dist-label', html: dist.toFixed(1) + " m" });
-                    var marker = L.marker(mid, { icon: icon }).addTo(labelItems);
-                    marker.attachedLine = layer;
-                    layer.attachedLabels.push(marker);
-                    attachEraserEvents(marker);
-                }
-            }
+            if (e.layerType === 'polyline') addDistanceLabels(layer);
             attachEraserEvents(layer);
-
-            // FIX: CONTINUOUS DRAWING MODE
-            if (activeTool === 'polyline') {
-                clearTimeout(lineRestartTimer);
-                lineRestartTimer = setTimeout(() => {
-                    lineRestartTimer = null;
-                    if (activeTool === 'polyline') polylineDrawer.enable();
-                }, 10);
-            }
         });
 
+        // Continuous drawing mode. Re-arm whenever Leaflet.Draw stops while the Line tool is
+        // still selected: after a finished line AND after Leaflet.Draw's own Esc-cancel, which
+        // previously left the button highlighted but the tool dead.
+        map.on(L.Draw.Event.DRAWSTOP, function () {
+            if (activeTool !== 'polyline') return;
+            clearTimeout(lineRestartTimer);
+            lineRestartTimer = setTimeout(function () {
+                lineRestartTimer = null;
+                if (activeTool === 'polyline') polylineDrawer.enable();
+            }, 10);
+        });
+
+        function formatDistance(meters) {
+            return meters.toFixed(1) + " m";
+        }
+
+        // Screen angle of a segment, folded into -90..90 so the text is never upside down.
+        // Web Mercator is conformal, so this angle stays valid at every zoom level.
+        function segmentScreenAngle(p1, p2) {
+            var a = map.latLngToLayerPoint(p1), b = map.latLngToLayerPoint(p2);
+            var deg = Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI;
+            if (deg > 90) deg -= 180;
+            else if (deg < -90) deg += 180;
+            return deg;
+        }
+
+        function buildDistanceIcon(meters, p1, p2) {
+            return L.divIcon({
+                className: 'dist-label-anchor',
+                iconSize: null, // no fixed box: the label is centred by CSS, not offset by Leaflet
+                html: '<span class="dist-label" style="--seg-angle:' + segmentScreenAngle(p1, p2).toFixed(2) + 'deg">' +
+                    formatDistance(meters) + '</span>'
+            });
+        }
+
+        function addDistanceLabels(layer) {
+            var latlngs = layer.getLatLngs();
+            for (var i = 0; i < latlngs.length - 1; i++) {
+                var p1 = latlngs[i], p2 = latlngs[i + 1];
+                var dist = map.distance(p1, p2);
+                if (!(dist > 0)) continue; // duplicate vertex: nothing to label
+                var mid = L.latLng((p1.lat + p2.lat) / 2, (p1.lng + p2.lng) / 2);
+                var marker = L.marker(mid, { icon: buildDistanceIcon(dist, p1, p2), keyboard: false }).addTo(labelItems);
+                marker.attachedLine = layer;
+                marker.segmentIndex = i;
+                marker.segment = [p1, p2];
+                layer.attachedLabels.push(marker);
+                attachEraserEvents(marker);
+            }
+            updateLabelVisibility(layer.attachedLabels);
+            declutterLabels();
+        }
+
+        function updateLabelVisibility(markers) {
+            (markers || labelItems.getLayers()).forEach(function (marker) {
+                var el = marker.getElement && marker.getElement();
+                if (!el || !marker.segment) return;
+                var a = map.latLngToLayerPoint(marker.segment[0]);
+                var b = map.latLngToLayerPoint(marker.segment[1]);
+                el.classList.toggle('is-short-segment', a.distanceTo(b) < LABEL_MIN_SEGMENT_PX);
+            });
+        }
+        // --- LABEL DECLUTTER ---
+        // Re-evaluates ALL visible labels together whenever any line is added, deleted, or zoomed
+        // (never leaving an earlier line locked on the inner side of a newly drawn parallel line).
+        // 1) Each segment chooses its natural "outer" side (away from nearby segments) so two close
+        //    parallel lines always place their labels on their own outer sides instead of swapping.
+        // 2) Candidates that cross or cover another drawn line segment are heavily penalized.
+        // 3) Candidates that collide with other labels are penalized; two relaxation passes let an
+        //    earlier label yield cleanly when a new line arrives right next to it.
+        var LABEL_GAP_PX = 3;
+        var LABEL_PUSH_STEPS_PX = [0, 8, 16, 26, 38];
+        var LINE_CLEARANCE_PX = 3;
+
+        function overlapArea(a, b) {
+            var w = Math.min(a.right, b.right) - Math.max(a.left, b.left) + LABEL_GAP_PX;
+            var h = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) + LABEL_GAP_PX;
+            return (w > 0 && h > 0) ? w * h : 0;
+        }
+
+        function setLabelPlacement(span, c) {
+            span.style.setProperty('--seg-side', c.side);
+            span.style.setProperty('--seg-push', c.push + 'px');
+            span.style.setProperty('--seg-slide', c.slide + 'px');
+        }
+
+        function pointToSegmentDistSq(p, a, b) {
+            var vx = b.x - a.x, vy = b.y - a.y;
+            var wx = p.x - a.x, wy = p.y - a.y;
+            var lenSq = vx * vx + vy * vy;
+            var t = lenSq > 0 ? Math.max(0, Math.min(1, (wx * vx + wy * vy) / lenSq)) : 0;
+            var dx = p.x - (a.x + t * vx), dy = p.y - (a.y + t * vy);
+            return { distSq: dx * dx + dy * dy, closest: { x: a.x + t * vx, y: a.y + t * vy } };
+        }
+
+        function segmentsIntersect(p1, p2, p3, p4) {
+            function ccw(a, b, c) { return (c.y - a.y) * (b.x - a.x) - (b.y - a.y) * (c.x - a.x); }
+            var d1 = ccw(p3, p4, p1), d2 = ccw(p3, p4, p2);
+            var d3 = ccw(p1, p2, p3), d4 = ccw(p1, p2, p4);
+            if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) return true;
+            return false;
+        }
+
+        function rectHitsSegment(rect, a, b) {
+            var l = rect.left - LINE_CLEARANCE_PX, r = rect.right + LINE_CLEARANCE_PX;
+            var t = rect.top - LINE_CLEARANCE_PX, bt = rect.bottom + LINE_CLEARANCE_PX;
+            if ((a.x < l && b.x < l) || (a.x > r && b.x > r) || (a.y < t && b.y < t) || (a.y > bt && b.y > bt)) return false;
+            if (a.x >= l && a.x <= r && a.y >= t && a.y <= bt) return true;
+            if (b.x >= l && b.x <= r && b.y >= t && b.y <= bt) return true;
+            var tl = { x: l, y: t }, tr = { x: r, y: t }, br = { x: r, y: bt }, bl = { x: l, y: bt };
+            return segmentsIntersect(a, b, tl, tr) || segmentsIntersect(a, b, tr, br) ||
+                segmentsIntersect(a, b, br, bl) || segmentsIntersect(a, b, bl, tl);
+        }
+
+        function collectClientSegments() {
+            var mapRect = mapContainer.getBoundingClientRect();
+            var segs = [];
+            drawnItems.getLayers().forEach(function (layer) {
+                if (typeof layer.getLatLngs !== 'function') return;
+                var pts = layer.getLatLngs();
+                if (!pts || !pts.length || Array.isArray(pts[0])) return;
+                for (var i = 0; i < pts.length - 1; i++) {
+                    var ca = map.latLngToContainerPoint(pts[i]);
+                    var cb = map.latLngToContainerPoint(pts[i + 1]);
+                    segs.push({
+                        layer: layer,
+                        idx: i,
+                        a: { x: mapRect.left + ca.x, y: mapRect.top + ca.y },
+                        b: { x: mapRect.left + cb.x, y: mapRect.top + cb.y }
+                    });
+                }
+            });
+            return segs;
+        }
+
+        // Unit normal matching CSS `--seg-side = 1` (translateY negative after folding angle to -90..90).
+        function segmentSideOneNormal(a, b) {
+            var rad = Math.atan2(b.y - a.y, b.x - a.x);
+            if (rad > Math.PI / 2) rad -= Math.PI;
+            else if (rad < -Math.PI / 2) rad += Math.PI;
+            return { x: Math.sin(rad), y: -Math.cos(rad) };
+        }
+
+        function preferredOuterSide(item, allSegs) {
+            var mid = { x: (item.segA.x + item.segB.x) / 2, y: (item.segA.y + item.segB.y) / 2 };
+            var n1 = segmentSideOneNormal(item.segA, item.segB);
+            // Negative pressure means neighbours sit on side +1, so push label to side -1 (and vice versa).
+            var pressureOnSide1 = 0;
+            for (var i = 0; i < allSegs.length; i++) {
+                var s = allSegs[i];
+                if (s.layer === item.marker.attachedLine && s.idx === item.marker.segmentIndex) continue;
+                var hit = pointToSegmentDistSq(mid, s.a, s.b);
+                if (hit.distSq > 90 * 90 || hit.distSq < 0.25) continue;
+                var dist = Math.sqrt(hit.distSq);
+                var vx = (hit.closest.x - mid.x) / dist, vy = (hit.closest.y - mid.y) / dist;
+                var dot = vx * n1.x + vy * n1.y; // >0: neighbour is on side +1; <0: neighbour is on side -1
+                if (Math.abs(dot) < 0.15) continue;
+                var weight = 1 / ((dist + 6) * (dist + 6));
+                pressureOnSide1 += dot * weight;
+            }
+            if (Math.abs(pressureOnSide1) < 1e-6) return 1;
+            return pressureOnSide1 > 0 ? -1 : 1;
+        }
+
+        function declutterLabels() {
+            var mapRect = mapContainer.getBoundingClientRect();
+            var allSegs = collectClientSegments();
+            var items = [];
+
+            labelItems.getLayers().forEach(function (marker) {
+                var el = marker.getElement && marker.getElement();
+                if (!el || !marker.segment || el.classList.contains('is-short-segment')) return;
+                var span = el.querySelector('.dist-label');
+                if (!span) return;
+                var ca = map.latLngToContainerPoint(marker.segment[0]);
+                var cb = map.latLngToContainerPoint(marker.segment[1]);
+                var segA = { x: mapRect.left + ca.x, y: mapRect.top + ca.y };
+                var segB = { x: mapRect.left + cb.x, y: mapRect.top + cb.y };
+                var segPx = Math.hypot(segB.x - segA.x, segB.y - segA.y);
+                var s = Math.min(segPx * 0.3, 40);
+                var item = {
+                    marker: marker,
+                    span: span,
+                    segA: segA,
+                    segB: segB,
+                    slides: s >= 6 ? [0, s, -s] : [0],
+                    prefSide: 1,
+                    choice: null,
+                    rect: null
+                };
+                item.prefSide = preferredOuterSide(item, allSegs);
+                items.push(item);
+            });
+
+            // Two passes: pass 1 places every label preferring its outer side; pass 2 lets earlier
+            // labels readjust against the full set so draw order does not lock a bad swap.
+            for (var pass = 0; pass < 2; pass++) {
+                for (var idx = 0; idx < items.length; idx++) {
+                    var item = items[idx];
+                    var sides = [item.prefSide, -item.prefSide];
+                    var best = null, bestScore = Infinity;
+
+                    search:
+                    for (var pi = 0; pi < LABEL_PUSH_STEPS_PX.length; pi++) {
+                        for (var sideIdx = 0; sideIdx < 2; sideIdx++) {
+                            var side = sides[sideIdx];
+                            for (var si = 0; si < item.slides.length; si++) {
+                                var c = { side: side, push: LABEL_PUSH_STEPS_PX[pi], slide: item.slides[si] };
+                                setLabelPlacement(item.span, c);
+                                var r = item.span.getBoundingClientRect();
+
+                                var labelOverlap = 0;
+                                for (var k = 0; k < items.length; k++) {
+                                    if (k === idx || !items[k].rect) continue;
+                                    labelOverlap += overlapArea(r, items[k].rect);
+                                }
+
+                                var lineHits = 0;
+                                for (var m = 0; m < allSegs.length; m++) {
+                                    var seg = allSegs[m];
+                                    if (seg.layer === item.marker.attachedLine && seg.idx === item.marker.segmentIndex) continue;
+                                    if (rectHitsSegment(r, seg.a, seg.b)) lineHits++;
+                                }
+
+                                // Prefer zero collisions first, then outer side, minimal push, minimal slide.
+                                var displacementCost = c.push * 2 + (sideIdx * 18) + (Math.abs(c.slide) * 0.15);
+                                var score = labelOverlap * 100 + lineHits * 8000 + displacementCost;
+
+                                if (score < bestScore) {
+                                    bestScore = score;
+                                    best = { c: c, r: r };
+                                }
+                                if (labelOverlap === 0 && lineHits === 0 && sideIdx === 0 && pi === 0 && si === 0) {
+                                    break search;
+                                }
+                            }
+                        }
+                    }
+                    item.choice = best.c;
+                    item.rect = best.r;
+                    setLabelPlacement(item.span, best.c);
+                }
+            }
+        }
+
+        map.on('zoomend', function () {
+            updateLabelVisibility();
+            declutterLabels();
+        });
+
+        // --- ERASER ---
         function attachEraserEvents(layer) {
+            // Drag-erase with the mouse button held.
             layer.on('mouseover', function (e) { if (activeTool === 'eraser' && e.originalEvent && e.originalEvent.buttons === 1) deleteSmart(e.target); });
             layer.on('mousedown', function (e) { if (activeTool === 'eraser' && e.originalEvent && e.originalEvent.button === 0) deleteSmart(e.target); });
+            // Tap-erase on touch screens (no mousedown/mouseover there).
+            layer.on('click', function (e) { if (activeTool === 'eraser') deleteSmart(e.target); });
         }
         function deleteSmart(target) {
             if (target.attachedLine) { deleteSmart(target.attachedLine); return; }
             if (target.attachedLabels) { target.attachedLabels.forEach(l => labelItems.removeLayer(l)); }
             drawnItems.removeLayer(target);
             labelItems.removeLayer(target);
+            searchItems.removeLayer(target);
+            declutterLabels(); // freed space lets remaining labels move back closer to their lines
         }
 
-        L.Draw.Polyline.prototype._createMarker = function (latlng) {
-            var icon = new L.DivIcon({ iconSize: [8, 8], className: 'custom-vertex-icon' });
-            var marker = new L.Marker(latlng, { icon: icon, draggable: true });
-            this._markerGroup.addLayer(marker);
-            return marker;
-        };
+        // --- RIGHT-CLICK: finish / exit instead of the browser menu ---
+        var MEASURE_HINT = "MEASURE · click to add points · right-click to finish";
+
+        function polylineVertexCount() {
+            return (polylineDrawer._markers && polylineDrawer._markers.length) || 0;
+        }
+
+        // Leaflet.Draw does not check the mouse button, so a right-click also dropped a vertex.
+        // Stop right-button presses in the capture phase before they reach its click catcher.
+        ['mousedown', 'mouseup'].forEach(function (type) {
+            mapContainer.addEventListener(type, function (e) {
+                if (activeTool === 'polyline' && e.button === 2) e.stopPropagation();
+            }, true);
+        });
+
+        mapContainer.addEventListener('contextmenu', function (e) {
+            if (!activeTool) return; // no tool armed: keep the normal browser menu
+            e.preventDefault();
+            e.stopPropagation();
+
+            if (activeTool === 'polyline') {
+                var count = polylineVertexCount();
+                if (count >= 2) {
+                    // Finish the line here; DRAWSTOP re-arms the tool for the next line.
+                    if (typeof polylineDrawer.completeShape === 'function') polylineDrawer.completeShape();
+                    else polylineDrawer._finishShape();
+                    updateStatus("Line finished · click to start another · right-click to exit");
+                    return;
+                }
+                if (count === 1) {
+                    // Only a start point: drop it, stay in Line mode.
+                    polylineDrawer.disable();
+                    updateStatus(MEASURE_HINT);
+                    return;
+                }
+            }
+            // Nothing in progress: right-click leaves the current tool.
+            resetTools();
+        }, true);
+
+        // --- KEYBOARD ---
+        document.addEventListener('keydown', function (e) {
+            if (e.key !== 'Escape') return;
+            var tag = e.target && e.target.tagName;
+            if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+
+            var picker = document.getElementById('color-picker-popup');
+            if (picker.style.display !== 'none') { picker.style.display = 'none'; return; }
+
+            // First Esc drops the half-drawn line but keeps the Line tool armed (DRAWSTOP re-arms);
+            // a second Esc, or Esc with any other tool, deselects the tool.
+            if (activeTool === 'polyline' && polylineVertexCount()) {
+                polylineDrawer.disable();
+                updateStatus(MEASURE_HINT);
+                return;
+            }
+            if (activeTool) resetTools();
+        });
 
         function toggleLock() {
             isManualLocked = !isManualLocked;
             var btn = document.getElementById('lock-button');
             if (isManualLocked) {
-                btn.innerHTML = "<span>🔒</span> Locked"; btn.classList.add('locked');
+                btn.innerHTML = "<span>🔒</span> Unlock Map"; btn.classList.add('locked');
             } else {
-                btn.innerHTML = "<span>🔓</span> Unlock Map"; btn.classList.remove('locked');
+                btn.innerHTML = "<span>🔓</span> Lock Map"; btn.classList.remove('locked');
             }
+            btn.setAttribute('aria-pressed', String(isManualLocked));
             updateMapInteraction();
         }
 
+        // --- SEARCH ---
+        var coordInput = document.getElementById('coord-input');
+        coordInput.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter') { e.preventDefault(); searchCoords(); }
+        });
+        coordInput.addEventListener('input', function () { coordInput.classList.remove('is-invalid'); });
+
         function searchCoords() {
-            var v = document.getElementById('coord-input').value;
-            var parts = v.replace(/,/g, ' ').split(/\s+/).filter(Boolean);
-            if (parts.length >= 2) {
-                map.setView([parts[0], parts[1]], 18);
-                L.marker([parts[0], parts[1]]).addTo(map);
+            var parts = coordInput.value.trim().replace(/,/g, ' ').split(/\s+/).filter(Boolean);
+            var lat = Number(parts[0]), lng = Number(parts[1]);
+            if (parts.length !== 2 || !isFinite(lat) || !isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+                coordInput.classList.add('is-invalid');
+                updateStatus('Invalid coordinates - use "lat, lng"');
+                return;
             }
+            coordInput.classList.remove('is-invalid');
+            map.setView([lat, lng], 18);
+            // Keep one search pin; it can be erased and is removed by Clear.
+            searchItems.clearLayers();
+            attachEraserEvents(L.marker([lat, lng]).addTo(searchItems));
+            updateStatus('Jumped to ' + lat.toFixed(6) + ', ' + lng.toFixed(6));
         }
         function updateStatus(msg) { document.getElementById('status-bar').innerText = msg; }
 

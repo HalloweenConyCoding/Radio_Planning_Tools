@@ -5,9 +5,9 @@
 - **Date:** 2026-12-09
 - **Project / Repo:** `Radio_Planning_Tools` (Coverage Planning Tools)
 - **Branch / Worktree:** `main` (ordinary `main` checkout; single worktree)
-- **Base Commit:** `f2c8df3` (`2026-12-08`, `update drawing logic`)
-- **Work Status:** `Idle; project unfinished` (safe to continue on home laptop after pull)
-- **`AUTO_RESUME_ELIGIBLE:`** `NO` — planning and the `/draw visual` prototype are complete, but Beer has not yet selected Variant 1/2/3, confirmed whether `index.html`'s Version Timeline should be updated, or given explicit authorization to start coding.
+- **Base Commit:** `257921b` (`2026-12-09`, `plan for implement on MSI plotter V4`)
+- **Work Status:** `Implemented (Variant 1 · Balanced Bench); awaiting manual .msi folder QA`
+- **`AUTO_RESUME_ELIGIBLE:`** `NO` — Beer chose **Variant 1 · Balanced Bench**, deferred `index.html` timeline update ("not yet"), and authorized implementation on `2026-12-09`. `tools/antenna-msi-plotter/ACTIVE/` and the redirect in `tools/antenna-msi-plotter/msi_plotter.html` are implemented and verified.
 
 ---
 

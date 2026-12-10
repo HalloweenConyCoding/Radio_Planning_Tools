@@ -1,26 +1,27 @@
 # PROJECT.md
 
 ## Current State
-Coverage Planning Tools: a static, local-first hub (`index.html`) linking radio-planning tool pages under `tools/`. Live tools: Tilt Calculator (ACTIVE = V8), MSI Plotter, Map Drawer (`tools/custom-tools/map_doodle.html`), Power Unit Converter.
+Coverage Planning Tools: a static, local-first hub (`index.html`) linking radio-planning tool pages under `tools/`. Live tools: Tilt Calculator (ACTIVE = V8), MSI Plotter (ACTIVE = V4), Map Drawer (`tools/custom-tools/map_doodle.html`), Power Unit Converter.
 
 Map Drawer got a bug-fix pass on 2026-12-08 covering its tools, colour picker, search, and distance-label placement. Only static checks have been run so far; it still needs a manual check in a browser.
 
 ## Current Goal
-1. Complete the MSI Plotter `ACTIVE` (V4) Drafting Paper light-tone redesign at home (pick Variant 1/2/3 + confirm `index.html` timeline scope, then run implementation swarm per [Detailed Handoff Checkpoint](docs/project-memory/HANDOFF.md)).
+1. Beer to manually QA `tools/antenna-msi-plotter/ACTIVE/msi_plotter.html` with real `.msi` folders (`v3/MSI_For_Test/` and backup `.msi` folders), then decide when to update `index.html`'s MSI Version Timeline.
 2. Beer to check the 2026-12-08 Map Drawer fixes by hand in a browser.
 
 ## Latest Handoff / Resume Checkpoint
-- **Date / Status:** `2026-12-09` — `Idle; project unfinished` (safe to resume on home laptop after pull)
-- **Repo / Branch / Commit:** `Radio_Planning_Tools` on ordinary `main` (base commit `f2c8df3`, `update drawing logic`)
-- **`AUTO_RESUME_ELIGIBLE:`** `NO` — design planning and the `/draw visual` prototype are finished, but Beer has not yet chosen Variant 1/2/3, confirmed `index.html` timeline scope, or given explicit execution authorization to create `tools/antenna-msi-plotter/ACTIVE/`.
+- **Date / Status:** `2026-12-09` — `Implemented; awaiting manual .msi folder QA`
+- **Repo / Branch / Commit:** `Radio_Planning_Tools` on ordinary `main` (base commit `257921b`, `plan for implement on MSI plotter V4`)
+- **`AUTO_RESUME_ELIGIBLE:`** `NO` — implementation of `tools/antenna-msi-plotter/ACTIVE/` (Option C: Drafting Paper, Variant 1 · Balanced Bench) and redirect update are complete and verified; remaining items are Beer's manual folder QA and optional `index.html` timeline update.
 - **Original Objective:** Redesign MSI Plotter into a light-tone theme (`Option C: Drafting Paper`) inside a new `tools/antenna-msi-plotter/ACTIVE/` (V4) folder beside untouched `v3/`, keeping all plotting/parsing logic and `copyPlotAsWhitePng` export behavior unchanged.
 - **Completed & Verified:**
-  - Read-only audit of `tools/antenna-msi-plotter/v3/` and CONY/Impeccable guidelines.
-  - Locked Option C (Drafting Paper palette, `Sora` + `IBM Plex Mono`) + F1–F5 decisions (daylight-safe trace palette + `#C2410C` `-3 dB`/guides; `ACTIVE/` beside `v3/` + root redirect update; sticky topbar + wired Bands menu; title `MSI Pattern Plotter · V4`; omit V3 `reference/` & `.msi` test folders from `ACTIVE/`).
-  - Delivered interactive `/draw visual` prototype with 3 variants (Balanced Bench, High-Density Lab, Blueprint Sheet) — zero code or tool files modified in repo.
-- **In Progress / Unfinished:** `tools/antenna-msi-plotter/ACTIVE/` has not been created yet; Variant 1/2/3 choice and `index.html` timeline decision remain open.
-- **Precise Next Action (at home):** Pull `main`, review [Detailed Handoff Checkpoint](docs/project-memory/HANDOFF.md), pick Variant 1/2/3 + `index.html` timeline choice, and authorize launching the implementation swarm (`markup-ux`, `theme-css`, `plot-theme`, `verifier`).
-- **Synchronization Gate:** Review, commit, and push `PROJECT.md` and `docs/project-memory/HANDOFF.md` in GitHub Desktop on the office laptop before pulling on the home laptop.
+  - Created `tools/antenna-msi-plotter/ACTIVE/` (`msi_plotter.html`, `css/style.css`, byte-identical `js/parser.js` & `js/script.js`, and F1 daylight-themed `js/plotter.js`) using Variant 1 · Balanced Bench; left `v1/`–`v3/` and `index.html` untouched; omitted `reference/` PNGs and `.msi` test/backup folders from `ACTIVE/`.
+  - Updated `tools/antenna-msi-plotter/msi_plotter.html` redirect from `./v3/msi_plotter.html` to `./ACTIVE/msi_plotter.html`.
+  - Automated verification passed: `node --check`, `cmp -s` byte parity (`parser.js`, `script.js`), `plotter.js` diff audit (5 approved theme/color hunks only), Node `vm` `copyPlotAsWhitePng` export-parity harness (clipboard + download fallback), DOM ID/CSS class/brace/forbidden-token/WCAG contrast checks, `git diff --check`.
+  - Browser visual QA passed on local HTTP server (`1440×900` & `390×844`): redirect, zero console errors, Plotly/Fonts HTTP 200, empty state, Bands flyout, Tilt filter panel, Notes disclosure, zero horizontal overflow.
+- **In Progress / Unfinished:** Manual browser QA with real `.msi` folders (`tools/antenna-msi-plotter/v3/MSI_For_Test/` and backup `.msi` folders) and `index.html` MSI Version Timeline update (deferred by Beer).
+- **Precise Next Action:** Load a real `.msi` folder in `tools/antenna-msi-plotter/ACTIVE/msi_plotter.html` to inspect rendered polar dials, hover telemetry, manual tilt/read lines, and `Copy PNG` output; then decide whether to update `index.html` and commit.
+- **Synchronization Gate:** Uncommitted working tree changes on `main` (`tools/antenna-msi-plotter/ACTIVE/`, `tools/antenna-msi-plotter/msi_plotter.html`, `PROJECT.md`, `docs/project-memory/HANDOFF.md`) await Beer's review and commit.
 
 ## Project Memory Companion Notes
 Use this file as the entrypoint and summary. Keep durable detail in:
@@ -55,6 +56,11 @@ Use this file as the entrypoint and summary. Keep durable detail in:
 ## Recent Work Log
 Newest first.
 
+- 2026-12-09 - MSI Plotter `ACTIVE` (V4) Drafting Paper implementation (Variant 1 · Balanced Bench):
+  - Created: `tools/antenna-msi-plotter/ACTIVE/` (`msi_plotter.html`, `css/style.css`, `js/parser.js`, `js/plotter.js`, `js/script.js`).
+  - Changed: `tools/antenna-msi-plotter/msi_plotter.html` (redirect to `./ACTIVE/msi_plotter.html`), `PROJECT.md`, `docs/project-memory/HANDOFF.md`. Left `v1/`–`v3/` and `index.html` untouched.
+  - Validation: `node --check`, `cmp -s` byte parity on `parser.js`/`script.js`, `plotter.js` diff audit, Node `vm` `copyPlotAsWhitePng` parity harness, DOM/CSS/WCAG contrast checks, `git diff --check`, and browser visual QA (`1440×900` & `390×844` empty state & controls).
+  - Next: Manual browser QA with real `.msi` folders and optional `index.html` timeline update.
 - 2026-12-09 - MSI Plotter `ACTIVE` (V4) Drafting Paper redesign planning & handoff:
   - Changed: `PROJECT.md`, `docs/project-memory/HANDOFF.md` (zero source/tool files modified).
   - Completed: read-only V3 audit, locked Option C + F1–F5 decisions, `/draw visual` 3-variant prototype, and detailed handoff checkpoint for home continuation.
@@ -65,9 +71,8 @@ Newest first.
 
 ## Pending Tasks
 - **MSI Plotter `ACTIVE` (V4) Light Redesign (`tools/antenna-msi-plotter/ACTIVE/`):**
-  - Status: Planned & prototyped; awaiting Beer's Variant 1/2/3 pick, `index.html` timeline scope choice, and explicit execution authorization at home (plan saved in [Detailed Handoff Checkpoint](docs/project-memory/HANDOFF.md); saved plan does not authorize execution).
-  - Scope: Create `ACTIVE/` (`msi_plotter.html`, `css/style.css`, `js/parser.js`, `js/plotter.js`, `js/script.js`), update `tools/antenna-msi-plotter/msi_plotter.html` redirect, keep `v3/` and all plotting/`copyPlotAsWhitePng` behavior intact.
-  - Validation: `node --check`, byte-parity for `parser.js`/`script.js`, Node `vm` export-parity harness for `copyPlotAsWhitePng`, DOM/CSS/contrast checks, `git diff --check`, and manual browser QA.
+  - Status: Implemented (`Variant 1 · Balanced Bench`) and passed static/VM/empty-state browser QA.
+  - Remaining: Beer manual browser QA with real `.msi` folders (`tools/antenna-msi-plotter/v3/MSI_For_Test/` and backup `.msi` folders) and optional `index.html` MSI Version Timeline update (`V3` + `V4 ACTIVE` nodes) when ready.
 - **Map Drawer (`tools/custom-tools/map_doodle.html`):** Manual browser verification of the 2026-12-08 fixes (test steps in [Error and Fix Log](docs/project-memory/ERROR_FIX_LOG.md)).
 
 ## Detailed Notes

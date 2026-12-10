@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MSI Pattern Plotter · V4</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/style.css" />
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="app-topbar">
+      <div class="app-topbar-inner">
+        <div class="brand">
+          <svg class="brand-mark" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+            <circle cx="18" cy="18" r="15" stroke="currentColor" stroke-width="1.4" opacity="0.45" />
+            <circle cx="18" cy="18" r="9.5" stroke="currentColor" stroke-width="1.2" stroke-dasharray="2.5 2.5" opacity="0.65" />
+            <line x1="18" y1="2" x2="18" y2="34" stroke="currentColor" stroke-width="1" opacity="0.4" />
+            <line x1="2" y1="18" x2="34" y2="18" stroke="currentColor" stroke-width="1" opacity="0.4" />
+            <path d="M18 6 C23 8, 25 14, 18 18 C11 14, 13 8, 18 6 Z" fill="#B45309" fill-opacity="0.22" stroke="#B45309" stroke-width="1.5" />
+            <circle cx="18" cy="18" r="2.2" fill="currentColor" />
+          </svg>
+          <div>
+            <div class="brand-kicker">Radio Planning · V4</div>
+            <h1 class="brand-name">MSI Pattern Plotter</h1>
+          </div>
+        </div>
+
+        <nav class="topbar-nav" aria-label="Band navigation">
+          <div class="freq-nav-cluster">
+            <button
+              id="frequencyNavTrigger"
+              class="freq-nav-trigger"
+              type="button"
+              aria-haspopup="menu"
+              aria-expanded="false"
+            >
+              <span>Bands</span>
+              <span id="frequencyFlyoutCount" class="freq-nav-count">No scan</span>
+              <span class="freq-nav-caret" aria-hidden="true">▾</span>
+            </button>
+
+            <div
+              id="frequencyFlyout"
+              class="frequency-flyout"
+              role="menu"
+              aria-label="Frequency navigation"
+            >
+              <div class="frequency-flyout-head">
+                <span>Jump to Band</span>
+              </div>
+              <div id="frequencyFlyoutList" class="frequency-flyout-list">
+                <div class="frequency-empty">Plot a folder to load frequencies.</div>
+              </div>
+            </div>
+          </div>
+        </nav>
+
+        <div class="topbar-status">
+          <div class="status-chip">
+            <div class="chip-label">Status</div>
+            <div id="observatoryStatusText" class="chip-value is-good">Nominal</div>
+          </div>
+
+          <div class="scan-chip">
+            <div class="chip-label">Last Scan</div>
+            <div id="scanSummaryText" class="chip-value">No scan loaded</div>
+            <div id="scanUpdatedText" class="chip-subvalue">Awaiting folder</div>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main class="app-main">
+      <section class="command-deck" aria-label="Plot controls">
+        <div class="deck-grid">
+          <div class="deck-field wide">
+            <label class="field-label" for="folderInput">Data Source</label>
+            <div class="folder-picker-row">
+              <input
+                id="folderInput"
+                class="folder-input-native"
+                type="file"
+                webkitdirectory
+                directory
+                multiple
+                accept=".msi,.txt"
+              />
+              <label for="folderInput" class="folder-picker-trigger">Select MSI Folder</label>
+              <span id="folderSelectionInfo" class="folder-selection-info">No folder selected</span>
+            </div>
+            <small>Select the top folder. Subfolders are parsed automatically.</small>
+            <small class="folder-access-note">Files are read locally. Browser confirmation may appear.</small>
+          </div>
+
+          <div class="deck-field">
+            <label class="field-label" for="rotateToggle">Auto Adjust Tilt</label>
+            <label class="toggle-row">
+              <input id="rotateToggle" type="checkbox" checked />
+              <span>Rotate vertical plot by detected tilt</span>
+            </label>
+            <small>If no numeric tilt is detected, the trace remains unrotated.</small>
+          </div>
+
+          <div class="deck-field tilt-filter-box">
+            <span class="field-label">Tilt Filter</span>
+            <div class="tilt-toolbar">
+              <button id="tiltFilterBtn" type="button" class="small-btn" aria-controls="tiltPanel">Select Tilt</button>
+              <span id="tiltHint" class="filter-hint">All tilts</span>
+            </div>
+            <div id="tiltPanel" class="tilt-panel hidden">
+              <div class="tilt-panel-actions">
+                <button id="tiltAllBtn" type="button" class="small-btn">All</button>
+                <button id="tiltNoneBtn" type="button" class="small-btn">None</button>
+              </div>
+              <div id="tiltList" class="tilt-list">
+                <div class="tilt-empty">No tilt values yet</div>
+              </div>
+            </div>
+            <small>Select which tilt values should be plotted.</small>
+          </div>
+
+          <div class="deck-field action-field">
+            <span class="field-label sr-only">Run</span>
+            <button id="plotBtn" type="button">Replot Folder</button>
+          </div>
+        </div>
+
+        <div class="deck-readout">
+          <div id="globalSummary" class="global-summary hidden" aria-label="Scan telemetry">
+            <span id="status" class="scan-status-token">WAITING FOR FOLDER</span>
+            <span class="summary-item">
+              <span class="summary-key">Selected</span>
+              <span class="summary-value" id="sumSelected">0</span>
+            </span>
+            <span class="summary-item">
+              <span class="summary-key">MSI Used</span>
+              <span class="summary-value" id="sumUsed">0</span>
+            </span>
+            <span class="summary-item">
+              <span class="summary-key">Frequencies</span>
+              <span class="summary-value" id="sumFreq">0</span>
+            </span>
+            <span class="summary-item">
+              <span class="summary-key">Plots</span>
+              <span class="summary-value" id="sumPlots">0</span>
+            </span>
+            <span class="summary-item">
+              <span class="summary-key">Tilt</span>
+              <span class="summary-value" id="sumTilt">All tilts</span>
+            </span>
+          </div>
+
+          <details class="ops-note">
+            <summary>
+              <span class="ops-note-label">Notes</span>
+              <span class="ops-note-hint" aria-hidden="true">▾</span>
+            </summary>
+            <ul>
+              <li>Tilt detection priority: <b>TILT field -&gt; COMMENT(S) -&gt; NAME -&gt; filename</b>.</li>
+              <li>Clipboard export fallback is automatic if browser permission blocks direct copy.</li>
+              <li>Copy PNG exports white-background plots with no legend and includes manual read lines.</li>
+            </ul>
+          </details>
+        </div>
+      </section>
+
+      <section id="plotsContainer" class="plots-container"></section>
+
+      <div class="empty-state" role="status">
+        <svg class="empty-state-mark" viewBox="0 0 88 88" fill="none" aria-hidden="true">
+          <circle cx="44" cy="44" r="38" stroke="#D1C7B7" stroke-width="1.2" />
+          <circle cx="44" cy="44" r="26" stroke="#D1C7B7" stroke-width="1.2" stroke-dasharray="3 3" />
+          <circle cx="44" cy="44" r="14" stroke="#C2410C" stroke-width="1.2" stroke-dasharray="2 3" opacity="0.75" />
+          <line x1="44" y1="4" x2="44" y2="84" stroke="#D1C7B7" stroke-width="1" />
+          <line x1="4" y1="44" x2="84" y2="44" stroke="#D1C7B7" stroke-width="1" />
+          <path d="M44 10 C56 14, 62 28, 44 44 C26 28, 32 14, 44 10 Z" fill="#1E3A5F" fill-opacity="0.10" stroke="#1E3A5F" stroke-width="1.6" />
+          <circle cx="44" cy="44" r="3" fill="#1E3A5F" />
+        </svg>
+        <h2 class="empty-state-title">No antenna folder loaded</h2>
+        <p class="empty-state-body">Select a folder containing <code>.msi</code> pattern files above to plot horizontal and vertical radiation patterns by frequency band.</p>
+      </div>
+    </main>
+  </div>
+
+  <script src="js/parser.js"></script>
+  <script src="js/plotter.js"></script>
+  <script src="js/script.js"></script>
+</body>
+</html>

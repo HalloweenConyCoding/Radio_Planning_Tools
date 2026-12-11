@@ -30,6 +30,7 @@
             --border-color: rgba(255, 255, 255, 0.15);
             --shadow-sm: 0 4px 6px rgba(0, 0, 0, 0.3);
             --shadow-glow: 0 0 15px rgba(0, 255, 157, 0.2);
+            --label-font-size: 10.5px;
         }
 
         /* --- 2. LAYOUT --- */
@@ -284,6 +285,52 @@
             color: white;
         }
 
+        /* LABEL FONT SIZE STEPPER */
+        .label-size-group {
+            display: inline-flex;
+            align-items: center;
+            border: 1px solid var(--border-color);
+            border-radius: 4px;
+            background: rgba(255, 255, 255, 0.04);
+            overflow: hidden;
+        }
+
+        .label-size-btn {
+            background: transparent;
+            color: var(--text-main);
+            border: none;
+            padding: 7px 9px;
+            font-size: 13px;
+            font-weight: 700;
+            font-family: 'JetBrains Mono', monospace;
+            line-height: 1;
+            cursor: pointer;
+            transition: background 0.12s ease, color 0.12s ease;
+        }
+
+        .label-size-btn:hover:not(:disabled) {
+            background: rgba(255, 255, 255, 0.15);
+            color: white;
+        }
+
+        .label-size-btn:disabled {
+            opacity: 0.35;
+            cursor: not-allowed;
+        }
+
+        #label-size-readout {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 11px;
+            font-weight: 600;
+            color: var(--text-muted);
+            padding: 0 6px;
+            min-width: 28px;
+            text-align: center;
+            user-select: none;
+            border-left: 1px solid var(--border-color);
+            border-right: 1px solid var(--border-color);
+        }
+
         /* Bottom Left: Search */
         #search-container {
             position: absolute;
@@ -361,6 +408,25 @@
             box-shadow: 0 0 6px var(--accent-primary);
         }
 
+        /* Joint dots placed at internal vertices of multi-segment polylines so each segment boundary is clear. */
+        .line-joint-icon {
+            width: 7px !important;
+            height: 7px !important;
+            margin-left: -3.5px !important;
+            margin-top: -3.5px !important;
+            box-sizing: border-box;
+            background-color: #ffffff;
+            border: 1.5px solid #000000;
+            border-radius: 50%;
+            box-shadow: 0 0 2px rgba(0, 0, 0, 0.65);
+            pointer-events: none !important;
+        }
+
+        #map.mode-eraser .line-joint-icon {
+            pointer-events: auto !important;
+            cursor: cell;
+        }
+
         /* DISTANCE LABELS
            The anchor is a zero-size point at the segment midpoint. The visible label is
            centred on it, rotated to follow the segment, then pushed to one side so it
@@ -386,7 +452,7 @@
             border: 1px solid var(--border-color);
             padding: 1px 6px;
             border-radius: 4px;
-            font-size: 10.5px;
+            font-size: var(--label-font-size, 10.5px);
             font-weight: 600;
             font-family: 'JetBrains Mono', monospace;
             line-height: 1.4;
@@ -461,6 +527,11 @@
 
         <button type="button" class="tool-btn" id="btn-pen" onclick="setTool('pen')">✏️ Pen</button>
         <button type="button" class="tool-btn" id="btn-line" onclick="setTool('polyline')">📏 Line</button>
+        <div class="label-size-group" role="group" aria-label="Distance label font size" title="Distance label font size">
+            <button type="button" class="label-size-btn" id="btn-label-dec" onclick="changeLabelFontSize(-1)" aria-label="Decrease distance label font size">−</button>
+            <span id="label-size-readout">10.5</span>
+            <button type="button" class="label-size-btn" id="btn-label-inc" onclick="changeLabelFontSize(1)" aria-label="Increase distance label font size">+</button>
+        </div>
         <button type="button" class="tool-btn" id="btn-eraser" onclick="setTool('eraser')">🗑️ Eraser</button>
         <button type="button" class="tool-btn" id="btn-clear" onclick="clearAll()">Clear</button>
     </div>
@@ -516,6 +587,7 @@
         }).addTo(map);
 
         var drawnItems = new L.FeatureGroup().addTo(map);
+        var jointItems = new L.FeatureGroup().addTo(map);
         var labelItems = new L.FeatureGroup().addTo(map);
         var searchItems = new L.FeatureGroup().addTo(map);
 
@@ -848,6 +920,7 @@
             if (confirm("Clear all?")) {
                 resetTools();
                 drawnItems.clearLayers();
+                jointItems.clearLayers();
                 labelItems.clearLayers();
                 searchItems.clearLayers();
                 updateStatus("Cleared");
@@ -927,7 +1000,11 @@
             var layer = e.layer;
             drawnItems.addLayer(layer);
             layer.attachedLabels = [];
-            if (e.layerType === 'polyline') addDistanceLabels(layer);
+            layer.attachedJoints = [];
+            if (e.layerType === 'polyline') {
+                addLineJointDots(layer);
+                addDistanceLabels(layer);
+            }
             attachEraserEvents(layer);
         });
 
@@ -964,6 +1041,21 @@
                 html: '<span class="dist-label" style="--seg-angle:' + segmentScreenAngle(p1, p2).toFixed(2) + 'deg">' +
                     formatDistance(meters) + '</span>'
             });
+        }
+
+        function addLineJointDots(layer) {
+            var latlngs = layer.getLatLngs();
+            if (!latlngs || latlngs.length < 3) return; // joints exist only between consecutive segments
+            var jointIcon = L.divIcon({ className: 'line-joint-icon', iconSize: [7, 7] });
+            for (var i = 1; i < latlngs.length - 1; i++) {
+                var pt = latlngs[i];
+                // Skip zero-length duplicate clicks so two dots do not stack on one vertex.
+                if (!(map.distance(latlngs[i - 1], pt) > 0)) continue;
+                var joint = L.marker(pt, { icon: jointIcon, keyboard: false }).addTo(jointItems);
+                joint.attachedLine = layer;
+                layer.attachedJoints.push(joint);
+                attachEraserEvents(joint);
+            }
         }
 
         function addDistanceLabels(layer) {
@@ -1192,7 +1284,9 @@
         function deleteSmart(target) {
             if (target.attachedLine) { deleteSmart(target.attachedLine); return; }
             if (target.attachedLabels) { target.attachedLabels.forEach(l => labelItems.removeLayer(l)); }
+            if (target.attachedJoints) { target.attachedJoints.forEach(j => jointItems.removeLayer(j)); }
             drawnItems.removeLayer(target);
+            jointItems.removeLayer(target);
             labelItems.removeLayer(target);
             searchItems.removeLayer(target);
             declutterLabels(); // freed space lets remaining labels move back closer to their lines
@@ -1293,6 +1387,30 @@
         }
         function updateStatus(msg) { document.getElementById('status-bar').innerText = msg; }
 
+        // --- DISTANCE LABEL FONT SIZE ---
+        var LABEL_FONT_MIN_PX = 8;
+        var LABEL_FONT_MAX_PX = 22;
+        var LABEL_FONT_STEP_PX = 1;
+        var labelFontSizePx = 10.5;
+
+        function applyLabelFontSize(px, announce) {
+            labelFontSizePx = Math.max(LABEL_FONT_MIN_PX, Math.min(LABEL_FONT_MAX_PX, Math.round(px * 2) / 2));
+            document.documentElement.style.setProperty('--label-font-size', labelFontSizePx + 'px');
+            var readout = document.getElementById('label-size-readout');
+            if (readout) readout.textContent = String(labelFontSizePx);
+            var decBtn = document.getElementById('btn-label-dec');
+            var incBtn = document.getElementById('btn-label-inc');
+            if (decBtn) decBtn.disabled = labelFontSizePx <= LABEL_FONT_MIN_PX;
+            if (incBtn) incBtn.disabled = labelFontSizePx >= LABEL_FONT_MAX_PX;
+            declutterLabels();
+            if (announce) updateStatus('Label font size: ' + labelFontSizePx + ' px');
+        }
+
+        function changeLabelFontSize(dir) {
+            applyLabelFontSize(labelFontSizePx + dir * LABEL_FONT_STEP_PX, true);
+        }
+
+        applyLabelFontSize(labelFontSizePx, false);
         applyColor('#00ffff');
     </script>
 </body>

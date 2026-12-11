@@ -56,6 +56,11 @@ Use this file as the entrypoint and summary. Keep durable detail in:
 ## Recent Work Log
 Newest first.
 
+- 2026-12-11 - Map Drawer distance-label font size `+` / `−` controls & multi-segment joint dots:
+  - Changed: `tools/custom-tools/map_doodle.html` (added compact `−` / size readout / `+` stepper next to `Line` stepping `--label-font-size` between `8 px` and `22 px` with live `declutterLabels()`; added `addLineJointDots()` rendering 7 px white-fill / black-border dots at every internal joint of multi-segment polylines, linked to Eraser and Clear).
+  - Validation: static script balance/handler/id check, `git diff --check`.
+  - Next: Beer manual browser verification and GitHub Desktop review.
+
 - 2026-12-09 - MSI Plotter `ACTIVE` (V4) Drafting Paper implementation (Variant 1 · Balanced Bench):
   - Created: `tools/antenna-msi-plotter/ACTIVE/` (`msi_plotter.html`, `css/style.css`, `js/parser.js`, `js/plotter.js`, `js/script.js`).
   - Changed: `tools/antenna-msi-plotter/msi_plotter.html` (redirect to `./ACTIVE/msi_plotter.html`), `PROJECT.md`, `docs/project-memory/HANDOFF.md`. Left `v1/`–`v3/` and `index.html` untouched.

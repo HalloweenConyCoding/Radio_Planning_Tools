@@ -27,6 +27,10 @@
   const tiltList = document.getElementById("tiltList");
   const tiltHint = document.getElementById("tiltHint");
 
+  function countLabel(count, noun) {
+    return `${count} ${noun}${count === 1 ? "" : "s"}`;
+  }
+
   const tiltFilterState = {
     available: [],
     selected: new Set()
@@ -45,6 +49,7 @@
   let autoPlotInProgress = false;
 
   folderInput.addEventListener("change", onFolderSelected);
+  document.querySelector(".empty-state-action").addEventListener("click", () => folderInput.click());
   plotBtn.addEventListener("click", onPlotClicked);
   rotateToggle.addEventListener("change", rerenderIfReady);
 
@@ -347,7 +352,7 @@
 
     frequencyFlyoutList.innerHTML = "";
     frequencyFlyoutCount.textContent = normalizedFreqs.length
-      ? `${normalizedFreqs.length} bands`
+      ? countLabel(normalizedFreqs.length, "band")
       : "No scan";
 
     if (!normalizedFreqs.length) {
@@ -646,7 +651,7 @@
         <span class="freq-star" aria-hidden="true"></span>
         <div class="freq-title">${freq} MHz</div>
       </div>
-      <div class="freq-subtitle">${band.H.length} horizontal traces | ${band.V.length} vertical traces</div>
+      <div class="freq-subtitle">${countLabel(band.H.length, "horizontal trace")} · ${countLabel(band.V.length, "vertical trace")}</div>
     `;
 
     const refreshBtn = document.createElement("button");
@@ -1136,7 +1141,7 @@
     }
 
     scanSummaryText.textContent =
-      `${summary.used} traces · ${summary.freqCount} bands · ${summary.plotCount} plots`;
+      `${countLabel(summary.used, "trace")} · ${countLabel(summary.freqCount, "band")} · ${countLabel(summary.plotCount, "plot")}`;
     scanUpdatedText.textContent =
       `${summary.selected} selected · ${formatTimestamp(new Date())}`;
   }

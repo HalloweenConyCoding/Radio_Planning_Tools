@@ -48,6 +48,10 @@ function canvasElement() {
     clearRect() { element.drawCount++; },
     setLineDash() {},
     beginPath() {},
+    save() {},
+    restore() {},
+    rect() {},
+    clip() {},
     closePath() {},
     moveTo() {},
     lineTo() {},
@@ -75,6 +79,12 @@ fields.results = new Element();
 fields['calculation-status'] = new Element();
 fields['map-status'] = new Element();
 fields.plot = canvasElement();
+for (const id of ['beam-in','beam-out','beam-fit','beam-scale','beam-sheet','beam-viewport']) {
+  assert.ok(html.includes('id="'+id+'"'));
+  fields[id]=new Element();
+  fields[id].style={};
+}
+Object.assign(fields['beam-viewport'],{clientWidth:800,clientHeight:500,scrollLeft:0,scrollTop:0});
 fields['plot-transition'] = canvasElement();
 fields['show-main-lobe'] = new Element();
 fields['show-main-lobe'].checked = true;
@@ -113,6 +123,18 @@ assert.equal(alerts.length, 0, 'valid calculator input should not alert');
 
 assert.ok(fields['show-main-lobe'].listeners.change?.length,'sketch checkbox must be wired');
 const publishedResult=fields.results.innerHTML;
+fields['beam-in'].dispatch('click');
+assert.equal(fields['beam-sheet'].style.width,undefined);
+assert.equal(fields['beam-viewport'].scrollLeft,0);
+assert.equal(fields['beam-scale'].textContent,'125%');
+fields['beam-out'].dispatch('click');
+assert.equal(fields['beam-scale'].textContent,'100%');
+for(let i=0;i<8;i++) fields['beam-in'].dispatch('click');
+assert.equal(fields['beam-in'].disabled,true);
+fields['beam-fit'].dispatch('click');
+assert.equal(fields['beam-scale'].textContent,'100%');
+assert.equal(fields['beam-out'].disabled,true);
+assert.equal(fields.results.innerHTML,publishedResult);
 const initialDrawCount=fields.plot.drawCount;
 fields['show-main-lobe'].checked=false;
 fields['show-main-lobe'].dispatch('change');

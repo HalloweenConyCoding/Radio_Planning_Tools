@@ -97,7 +97,7 @@
     const layout = buildPolarLayout({
       title: "",
       zeroDirection,
-      theme: "paper",
+      theme: "screen",
       showLegend: true
     });
 
@@ -206,16 +206,16 @@
     radialTickFontSize = 11
   }) {
     const THEMES = {
-      paper: {
-        paper: "#FDFBF7",
-        plot: "#FAF7F0",
-        font: "#1C2536",
-        muted: "#5C6470",
-        grid: "#D1C7B7",
-        line: "#B8AC96",
-        hoverBg: "#FDFBF7",
-        hoverBorder: "#1E3A5F",
-        hoverFont: "#1C2536"
+      screen: {
+        paper: "#FFFFFF",
+        plot: "#F5F9FF",
+        font: "#112541",
+        muted: "#465D79",
+        grid: "#CFDDEC",
+        line: "#92A9C3",
+        hoverBg: "#102441",
+        hoverBorder: "#61C9FF",
+        hoverFont: "#FFFFFF"
       },
       light: {
         paper: "#ffffff",

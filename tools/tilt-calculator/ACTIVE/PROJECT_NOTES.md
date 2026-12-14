@@ -6,7 +6,21 @@ Consolidated: 2026-09-11. Current status reviewed and expanded: 2026-09-15. This
 
 Calculation corrections, the staged UI redesign, the 3D horizontal-edge extension, the first-canvas presentation redesign, and an optional illustrative main-lobe sketch are implemented. Current verification is recorded in the dated entries below. This checks calculation and instrumented drawing behavior, not real RF propagation.
 
-### Latest active work — 2026-09-26: map coverage follows physical beam landings
+### 2026-12-13 — Ground clearance and model-only zoom
+
+- At HA 100 m, tilt 40°, VBW 30°, HBW 33° and a 50 m high, 30 m wide, 30 m deep building starting at 50 m, Main lands on the roof. Both lateral rays clear the sides and land on ground. The old radial falloff shortened the sketch before those ground hits.
+- Sample both half-width edges exactly with 24 radial intervals. Keep the full illustrative range out to those edges and taper beyond them. A stronger green fill marks visible ground triangles after observer clipping. Occluded areas remain hidden, and the existing display horizon still limits distant landings. This sketch does not predict signal strength.
+- Zoom and scrolling now change only the projected model inside the canvas. The heading, landing legend and footer remain fixed. Fit restores the full model. Chrome pixel checks covered 1280 px and 390 px viewports.
+
+### 2026-12-13 — Beam view, surface contact and zoom
+
+- The previous framing missed vertical and rearward lobe extremes. Fit now includes the mesh and ribs even when hidden, and pads the ground around the displayed geometry. The orientation arrow sits outside the mast area.
+- With a building present, the illustrative forward lobe uses unobstructed ground range plus 4%, capped at 1.6 times the view limit. Each sample still stops at its first surface. This keeps the envelope continuous as Main moves onto the roof. Open sites use the displayed ray length to avoid oversized steep-angle sketches.
+- Refine mixed triangles in angular space and locate each side of the contact boundary independently. Ground shading uses depth-clipped triangles so separated patches stay separate. Building contact outlines remain sampled approximations. The five calculated rays and map results are unchanged.
+- Labels use segment intersection checks and prefer positions matching the beam direction. Nearly coincident rays can still overlap at their true landing positions.
+- Zoom from 100% to 300% with the minus and plus buttons. Scroll horizontally or vertically to inspect the enlarged canvas. Fit restores the complete view. Chrome checks covered desktop and mobile widths. Native Canvas comparisons covered 31.5° and 33° at a 50 m building distance, clustered front hits, horizontal rays and steep open-ground cases.
+
+### 2026-09-26: map coverage follows physical beam landings
 
 - Replaced the map preview's fixed 34% / 67% / 100% display bands with disjoint lower/main/upper annular zones bounded by each ray's actual ground landing distance. The three segments share one HBW and the renderer reuses those exact boundaries for straight beam lines, endpoint markers, and clipping/no-ground continuation.
 - Kept calculation results, building intersection/surface-hit semantics, and 3D drawing unchanged. Roof/front/side hits remain surface outcomes and do not fabricate ground landing zones. A grouped map summary retains lower/main/upper outcomes when a band's fill collapses to zero width, including clipped and no-ground continuations.

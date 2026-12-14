@@ -9,7 +9,13 @@ Map Drawer got a bug-fix pass on 2026-12-08 covering its tools, colour picker, s
 1. Beer to manually QA `tools/antenna-msi-plotter/ACTIVE/msi_plotter.html` with real `.msi` folders (`v3/MSI_For_Test/` and backup `.msi` folders), then decide when to update `index.html`'s MSI Version Timeline.
 2. Beer to check the 2026-12-08 Map Drawer fixes by hand in a browser.
 
-## Latest Handoff / Resume Checkpoint
+## MSI Plotter design direction · 2026-12-13
+
+Beer wants to preserve the V4 page structure while giving the interface a more distinctive, professional look. The previous Drafting Paper palette is optional. Keep the header, controls and plot workspace in order.
+
+The active page now uses navy and blue with a labeled 1710 MHz example. Chrome checks covered both sample folders (1 and 96 files), six bands, 12 plots, tilt controls, a manual guide line, PNG download fallback and widths from 320 to 1600 px.
+
+## Previous Handoff / Resume Checkpoint
 - **Date / Status:** `2026-12-09` — `Implemented; awaiting manual .msi folder QA`
 - **Repo / Branch / Commit:** `Radio_Planning_Tools` on ordinary `main` (base commit `257921b`, `plan for implement on MSI plotter V4`)
 - **`AUTO_RESUME_ELIGIBLE:`** `NO` — implementation of `tools/antenna-msi-plotter/ACTIVE/` (Option C: Drafting Paper, Variant 1 · Balanced Bench) and redirect update are complete and verified; remaining items are Beer's manual folder QA and optional `index.html` timeline update.

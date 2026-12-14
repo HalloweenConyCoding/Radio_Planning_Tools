@@ -33,7 +33,7 @@ function makeCanvas() {
     fillRect(...args) { calls.push(['fillRect', ...args]); },
     strokeRect(...args) { calls.push(['strokeRect', ...args]); },
     arc(...args) { calls.push(['arc', ...args]); },
-    fill(...args) { calls.push(['fill', ...args]); },
+    fill(...args) { calls.push(['fill', context.fillStyle, ...args]); },
     fillText(...args) { calls.push(['fillText', ...args]); },
     closePath(...args) { calls.push(['closePath', ...args]); },
     save(...args) { calls.push(['save', ...args]); },
@@ -480,6 +480,19 @@ function testMainLobeSketch() {
   assertFiniteCanvas(on,'sketch enabled');
   assertCanvasInsideViewport(on,'sketch enabled');
   const build=on.context.buildMainLobeSketch;
+  const clearance=run({ha:100,mtilt:40,etilt:0,vbw:30,hbw:33,bdistance:50,bheight:50,bwidth:30,bdepth:30},'','Small',true);
+  const slab=clearance.drawArgs[2];
+  assert.ok(clearance.canvas.context.calls.some(([op,color])=>
+    op==='fill' && color==='rgba(28, 137, 120, 0.44)'),'visible ground patch missing');
+  const reach=clearance.context.mainLobeSketchLength({beam:beam(clearance,'main'),end:{x:60,y:0,z:50}},130,100,slab);
+  const split=build(100,40,33,30,reach,slab);
+  for(const side of ['left','right']) {
+    const edge=horizontalBeam(clearance,side);
+    assert.equal(edge.surface,'ground');
+    assert.ok(split.triangles.some((tri,i)=>split.triangleSurfaces[i][0]==='ground' &&
+      tri.some(p=>Math.hypot(p.x-edge.hitPoint.x,p.y-edge.hitPoint.y,p.z)<1e-6)),
+      side+' lobe missed calculated ground landing');
+  }
   const span=(mesh,axis)=>{
     const coords=mesh.triangles.flat().map((p)=>p[axis]);
     return Math.max(...coords)-Math.min(...coords);
@@ -514,7 +527,7 @@ function testMainLobeSketch() {
   const lowerTiltLength=lowerTiltCase.context.mainLobeSketchLength({
     beam:lowerTiltMain,
     end:{x:lowerTiltMain.hitPoint.x,y:0,z:lowerTiltMain.hitPoint.y}
-  },130,100);
+  },130,100,lowerTiltCase.drawArgs[2]);
   assert.ok(lowerTiltLength>=123.5,
     'roof hit truncated the lobe before free-space continuation');
   const beyondViewLength=lowerTiltCase.context.mainLobeSketchLength({
@@ -528,10 +541,16 @@ function testMainLobeSketch() {
     100,lowerTiltMain.angle,30,30,lowerTiltLength,lowerTiltCase.drawArgs[2]
   );
   const maxLobeX=Math.max(...lowerTiltSketch.triangles.flat().map((point)=>point.x));
-  const footprint=lowerTiltCase.context.groundFootprintExtent([
-    {x:0,y:0,z:100},...Object.values(lowerTiltCase.drawArgs[1]).map((beam)=>
-      beam.hitPoint ? {x:beam.hitPoint.x,y:0,z:beam.hitPoint.y} : {x:0,y:0,z:100})
-  ],lowerTiltSketch);
+  const footprint=lowerTiltCase.context.groundFootprintExtent(lowerTiltSketch.triangles.flat());
+  const before=lowerTiltCase.context.mainLobeSketchLength({
+    beam:{angle:31.5},clipped:true,end:{x:130,y:0,z:20}
+  },130,100,lowerTiltCase.drawArgs[2]);
+  assert.ok(Math.abs(lowerTiltLength/before-1)<0.06,'lobe jumped across roof transition');
+  assert.ok(lowerTiltSketch.contacts.some(c=>c.surface==='front'));
+  assert.ok(lowerTiltSketch.contacts.some(c=>c.surface==='roof'));
+  assert.ok(!lowerTiltSketch.contacts.some(c=>c.surface==='ground'),'ground must use depth-clipped triangles');
+  const dots=r=>r.canvas.context.calls.filter(c=>c[0]==='arc');
+  assert.deepEqual(dots(on),dots(off),'toggle moved beam landings');
   assert.ok(maxLobeX>lowerTiltCase.drawArgs[2].end,
     'regression setup did not produce a lobe continuation beyond the building');
   assert.ok(footprint.forward>=maxLobeX,
